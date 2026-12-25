@@ -1,0 +1,105 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Performance and Size}\label{ch:performance}
+The engine makes no performance claim without a measurement and records the machine used. This chapter summarizes \cd{docs/PERFORMANCE.md} and the pay-for-use policy of the fourth decision record, and adds the frame benchmark that landed on 2026-12-19. The numbers are smoke and benchmark measurements, and none of them is a frame-rate claim for another machine.
+
+\section{Reference Machine}
+The reference machine is a laptop with an Intel Core i7-11800H processor, an Intel TigerLake UHD GPU, and an NVIDIA RTX 3050 Mobile GPU, running Linux with GCC 16.2.1 and Vulkan loader 1.4.363. It has hybrid graphics, so absolute numbers are a local reference and not a hardware-independent claim. The renderer selects the integrated GPU, because it takes the first non-software device in enumeration order. Size and timing budgets are defined on this machine. Any continuous integration that uses a software driver is for correctness only.
+
+\section{Pay for Use}
+An application should pay in binary size, startup, memory, and build time only for the parts it uses. Four mechanisms provide this.
+\begin{enumerate}
+  \item Each subsystem or widget is its own translation unit, so the linker extracts only what is referenced.
+  \item Module targets let a consumer link only the layers it calls. Since the refactor this includes text: a shapes-only application no longer links the font engine at all.
+  \item Release builds compile with function and data sections and link with section collection, which removes unused functions even inside an object that was pulled in.
+  \item Link-only probes and a budget file turn the result into a gate that the audit script enforces.
+\end{enumerate}
+Link-time optimization is available as an option but is off by default. Measured on the reference machine, it lengthened the Release build by 4.3\% and shrank the toolkit probes by 0.4 to 0.8\%, and the smoke scene is too small to show a frame-time gain.
+
+\section{Measured Floors}
+Table~\ref{tab:floors} gives the stripped size of each probe before and after text left the canvas, with section collection off and on. The probes are consumers that link but never run.
+
+\begin{apatable}{Stripped Size of Feature Probes in Bytes Before and After the Text Cut}{tab:floors}
+  \begin{tabular}{@{}lCCCC@{}}
+    \toprule
+    \stubhead{Probe} & Off, before & Off, after & On, before & On, after \\
+    \midrule
+    Canvas rectangle & 973,480 & 35,120 & 18,720 & 18,720 \\
+    Widget geometry & 1,002,200 & 1,002,224 & 14,616 & 14,616 \\
+    One widget (toggle) & 973,480 & 977,600 & 948,896 & 948,920 \\
+    All widgets & 1,010,392 & 1,014,512 & 977,608 & 977,632 \\
+    Renderer entry point & 126,280 & 126,280 & 72,744 & 48,072 \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{Off and on refer to section collection. The first four after-values are from the text cut of phase 4; the renderer's 48,072 bytes is from phase 6, when the text pipeline left the gpu target. The layout probe is 14,464 bytes in all cases.}
+\end{apatable}
+
+Four conclusions follow from the table.
+\begin{itemize}
+  \item A program that draws only primitives pays about 19 KB with section collection, and 35 KB even without it, and not 973 KB: the canvas no longer references the font engine, so even a link without collection leaves it out. The archive of the draw target fell from 97,288 to 42,060 bytes.
+  \item Pure widget geometry costs about 14.6 KB. Drawing text is what costs: the one-widget probe is about 949 KB, of which almost all is the font engine and not widget code.
+  \item One widget does not pay for every widget. The difference between the all-widgets probe and the one-widget probe is about 28.7 KB.
+  \item The renderer entry point costs 48 KB plus the shared Vulkan loader, 24,672 bytes less than when it carried the atlas text pipeline, and a pure-shapes consumer pays nothing for fonts.
+\end{itemize}
+
+\section{Build Cost}
+On the same machine, a cold Debug build of the development tree took 10.6 s and a cold Release build without the platform and capture targets took 9.3 s, and the unit tests ran in a few hundredths of a second. These figures are from the baseline of 2026-10-31 and cover compile time only; the later phases did not re-baseline them.
+
+\section{The Frame Benchmark}
+Before 2026-12-19 there was no benchmark scene, and three costs had been reviewed without being measured. The tool \cd{dev/bench/canvas_bench} fills that gap. It renders one representative interface frame headlessly at 1920 by 1080 and reports p50 and p95 times. The scene holds about 1,300 rounded rectangles through the shape path (list rows, cards, bars, and a heat grid of 24 by 50 cells), about 310 Sharp strings in five sizes that make 3,393 glyph quads, seven textured images, and a polygon map of 240 translucent overlapping 20-gons, which is 4,800 curve records filled on the compute path. It is built in Release and is not part of CTest, because a timing has no pass or fail.
+
+\begin{small}
+\begin{verbatim}
+cmake -S dev -B /tmp/vk-bench -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build /tmp/vk-bench --target canvas_bench
+/tmp/vk-bench/bench/canvas_bench [--iters N] [--no-map] \
+    [--static-map] [--curve-ui] [--assets DIR]
+\end{verbatim}
+\end{small}
+
+Three loops are reported. The synchronized loop builds the scene, draws it, and waits for the GPU; the wait starts from an idle GPU, so it carries the driver's wake-up latency and is a latency and not the cost of a frame. The pipelined loop is the same without the wait, which is the interval an application sees when it keeps drawing. The redraw loop cycles eight prebuilt frames, which is the GPU-bound interval. The renderer has no GPU timestamps, so GPU time is read as the pipelined or redraw interval when the frame is GPU-bound, and it is in every configuration below, because recording plus drawing takes only 0.26 to 0.7 ms of CPU.
+
+Table~\ref{tab:bench} gives the four configurations.
+
+\begin{apatable}{The Benchmark Frame in Four Configurations (Median Milliseconds)}{tab:bench}
+  \begin{tabular}{@{}L{1.5in}L{1.6in}CCC@{}}
+    \toprule
+    \stubhead{Configuration} & What runs & Record & Draw & Interval \\
+    \midrule
+    Default & Map panning, compute pass every frame & 0.42 & 0.23 & 173.8 \\
+    \cd{--static-map} & Curve records unchanged, compute skipped & 0.35 & 0.10 & 2.0 to 2.9 \\
+    \cd{--no-map} & Shapes, text, and images only & 0.29 & 0.09 & 1.4 to 2.7 \\
+    \cd{--curve-ui --no-map} & The heat grid on the curve path & 0.26 & 0.09 & 11.6 \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{Interval is the pipelined interval. The default row also read 265 to 277 ms in the slow clock state of the integrated GPU. Run on commit c8ec4a5 plus an uncommitted accessor.}
+\end{apatable}
+
+\subsection{The Hot Spot: the Moving Polygon Map}
+The finding that no earlier measurement could give is that the moving polygon map is the frame. Its 4,800 winding edges cost about 174 ms of GPU compute on the integrated GPU at 1080p, which is 65 to 125 times the whole rest of the frame (shapes, 3,400 glyphs, and images take 1.4 to 2.7 ms), and it is the only configuration that misses 60 frames per second. The place where a speed-up would have to come from is the winding path of the coverage shader, the tile-row cell scan. It is outside the three costs reviewed below and was not changed. Two facts limit the damage in practice. A static map costs only the composite, because the compute pass is skipped when the records are unchanged. And under on-demand rendering (Chapter~\ref{ch:ondemand}), a map that does not move is not redrawn at all.
+
+\subsection{Noise}
+The integrated GPU switches between two clock states, so the same binary gives 1.4 to 1.9 ms in one process and 2.7 to 2.95 ms in the next. A single run proves nothing. Every comparison here is an interleaved A and B run, four to eight alternating runs, compared by the median of the per-run p50, and only runs in the same clock state mean anything. An earlier comparison that appeared to show a 39\% gain was exactly this artifact, and it vanished when repeated.
+
+\subsection{Three Reviewed Costs}
+The three costs were measured against a bar of 5\%, and none reached it, so no engine code changed. Table~\ref{tab:reviewed} gives the best case of each.
+
+\begin{apatable}{Reviewed Costs and the 5\% Bar}{tab:reviewed}
+  \begin{tabular}{@{}L{1.7in}L{1.8in}CC@{}}
+    \toprule
+    \stubhead{Reviewed cost} & Experiment & Best case & Changed \\
+    \midrule
+    Overlay single-buffering (28 MB if doubled) & Remove the second fence wait, an upper bound & 0.3\% & No \\
+    Skip the other-slot wait on unchanged curves & Built and measured for real & 3.8\%, noise & No \\
+    Coverage per-pixel sort & Remove the sort in the shader & 4.6\%, curve-path UI only & No \\
+    Text measure and emit double walk & Compare centered text with text at a known position & 0.8\% of the frame & No \\
+    \bottomrule
+  \end{tabular}
+\end{apatable}
+
+The sort deserves a sentence of its own: it sees only curve records of the signed-distance kind, never the winding edges of the polygon map and never a shape or text quad, so it cannot explain the 174 ms. The text walk costs 0.13 microseconds per string, about 0.04 ms for 320 strings.
+
+\section{Allocation}
+The context frame of the toolkit, with a label, a toggle, a radio, a slider, a text field, and a scroll list, makes zero heap allocations after warm-up, and a test measures it. In the performance pass of 2026-10-31, batching the canvas emission reduced rectangle, segment, and triangle emission from 43.8 to 17.3 nanoseconds a set, and the single-pass text wrapper from 0.048 to 0.022 ms a call for 4,400 characters, with 63 allocations instead of one per measured prefix.
+
+\section{Budgets Are Local}
+The budgets are gates for the machine that recorded them. They are not a cross-machine claim, and a change of compiler, C library, or font-engine revision needs a deliberate re-baseline. A per-application source generator was considered and rejected: it multiplies the code to audit, breaks debug symbols, and stops a framework fix from reaching every application, while link-time pruning solves the same problem with one audited implementation. It is revisited only if a consumer reports a binary, build-time, or audit cost with numbers.

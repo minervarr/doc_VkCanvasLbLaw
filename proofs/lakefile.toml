@@ -1,0 +1,5 @@
+name = "vce_proofs"
+defaultTargets = ["VceProofs"]
+
+[[lean_lib]]
+name = "VceProofs"

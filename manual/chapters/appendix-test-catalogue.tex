@@ -1,0 +1,260 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\section{Test Catalogue}\label{app:testcat}
+This appendix lists every CTest test of the development tree, one row for each of the 54 registrations, and says what it checks, what it is compared with, when it skips, and what it leaves unchecked. It was written from the test sources and the CMake registrations. The script \cd{tools/check_test_catalog.py} fails when a registered test is missing here or when a name listed here is not registered, so the list cannot drift silently.
+
+\subsection{Reference Run and How to Read the Results}
+The results come from one full run of \cd{ctest} in a Debug development tree, the final run of the series of 2026-12-24 (started 2026-12-24 17:36:49 UTC; the log is \cd{ctest_full7.txt}, kept with the working files of the audit, and the same run is stored as \cd{docs/baseline/ctest\_E2.txt}). Every number in this appendix that says ``the reference run'' comes from that run, and from no other, and every ``Result'' cell of the tables below gives the time of that run. The tree was configured with the checked-in New Computer Modern face for the text probes and for the benchmark (\cd{-DVCE_TEST_FONT_PRIMARY} and \cd{-DVCE_BENCH_FONT}), with \cd{-DVKC_DIR} pointing at the compute library, with \cd{-DVFE_TEST_VARFONTS_DIR} naming two directories of variable fonts, and with \cd{-DVCE_DEV_BUILD_SHADERS=ON}. The run took 49.61 seconds in real time and ended with exit code 0. Of the 54 tests, 54 passed, none failed, and none was skipped. Earlier runs of the same day, which are not the reference, had failures that were fixed or explained afterward; Section~\ref{sec:cat-hashfail} tells the story of \cd{canvas_scene_hash}, the longest one. A skipped test is not a pass: it checked nothing in that run, and Section~\ref{sec:cat-why-skipped} says why six tests skipped in the very first run of the day.
+
+The appendices of this manual are included with \cd{\textbackslash input}, not with \cd{\textbackslash include}, because \cd{\textbackslash include} after \cd{\textbackslash appendix} caused a warning that labels may have changed.
+
+A test passes when its process exits with code 0. A test registered with \cd{SKIP_RETURN_CODE 77} is reported as skipped when it exits with 77. Every GPU probe, \cd{text_paths_test}, \cd{canvas_scene_hash}, \cd{vkc_interop_test}, \cd{canvas_lean_proofs}, and every \cd{vfe_*} test has that property; for the other tests an exit code of 77 would be a failure. Table~\ref{tab:cat-summary} gives the groups; \cd{canvas_catalog_check} has no such property.
+
+\begin{apatable}{Test Groups and the Result of the Reference Run}{tab:cat-summary}
+  \begin{tabular}{@{}L{2.4in}CCCC@{}}
+    \toprule
+    \stubhead{Group} & Registered & Passed & Failed & Skipped \\
+    \midrule
+    Core logic (CPU only) & 16 & 16 & 0 & 0 \\
+    Toolkit (\cd{ui/tests}) & 7 & 7 & 0 & 0 \\
+    Application shell (\cd{app_shell/tests}) & 5 & 5 & 0 & 0 \\
+    Font engine (\cd{vfe_*}) & 16 & 16 & 0 & 0 \\
+    GPU probes & 5 & 5 & 0 & 0 \\
+    Capture & 1 & 1 & 0 & 0 \\
+    Interop with the compute library & 1 & 1 & 0 & 0 \\
+    Formal proofs (Lean) & 1 & 1 & 0 & 0 \\
+    Pixel hash of the benchmark scenes & 1 & 1 & 0 & 0 \\
+    Catalogue check (Python) & 1 & 1 & 0 & 0 \\
+    \midrule
+    Total & 54 & 54 & 0 & 0 \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{No test failed and none was skipped in the reference run. The history of \cd{canvas_scene_hash} is in Section~\ref{sec:cat-hashfail}.}
+\end{apatable}
+
+\subsection{Exact Commands}
+The build directory is written \cd{B}. CTest runs each command with the build directory of the test as the working directory. Table~\ref{tab:cat-commands} gives the form of the command of each group. The same command can be run by hand; the exit code is the result.
+
+\begin{apatable}{Command of Each Test Group}{tab:cat-commands}
+  \begin{tabular}{@{}L{1.7in}L{3.9in}@{}}
+    \toprule
+    \stubhead{Group} & Command \\
+    \midrule
+    Core logic and GPU probes & \cd{B/core/<name>}, no arguments \\
+    Toolkit & \cd{B/ui/<name>}, no arguments \\
+    Application shell & \cd{B/app_shell/<name>}, no arguments \\
+    Font engine & \cd{B/vk_font_core/<name> /opt/matrix_player/fonts}; \cd{vfe_gpos_kern_test} gets \cd{/opt/matrix_player/fonts/newcomputermodern}; \cd{vfe_var_compare_test} gets the directories of \cd{VFE_TEST_VARFONTS_DIR} \\
+    Capture & \cd{B/capture_smoke_test} \\
+    Interop & \cd{B/vkc_interop/vkc_interop_test} \\
+    Formal proofs & \cd{sh tools/lean_check.sh}, run from the repository root (CMake passes the absolute path) \\
+    Pixel hash & \cd{B/bench/canvas_bench --check-hash dev/bench/golden_hashes.txt} \\
+    Catalogue check & \cd{python3 -I tools/check_test_catalog.py}, run from the repository root \\
+    All of them & \cd{ctest --test-dir B --output-on-failure}; one test: add \cd{-R <name>} \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{The configure flags of the reference run are given in Section~\ref{sec:cat-reference-run} of Chapter~\ref{ch:testing}. The reference run built the font engine tests in the \cd{vk_font_core} directory of the tree. Where that directory is placed is decided by the font engine's CMake files.}
+\end{apatable}
+
+\subsection{Core Logic Tests}
+These tests link only the module sources they check and the CPU-only value libraries. They need no Vulkan device, shader, or window. Table~\ref{tab:cat-core} lists them. None of them looks at a pixel.
+
+\stepcounter{LT@tables}\begin{apalongtable}{@{}L{1.5in}L{2.4in}L{1.6in}@{}}{Core Logic Tests}{tab:cat-core}
+  \toprule
+  \stubhead{Test} & Checks, and against what & Skips; does not cover; result of the reference run \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cd{text_cover_test} & The two text-edge formulas that \cd{text_frag.slang} implements: pink over a light page must not clamp to white, light type on black must stay heavier than a gamma blend. Oracle: the closed-form blend in linear light. & Never skips. The shader itself is not run; \cd{text_edge_probe} does that. Result: Passed, 0.00 s. \\
+  \cd{color_test} & Transfer-function anchors and round trips, extended range, premultiply, lerp, output policy, 8-bit packing, palette values. Oracle: the sRGB curve and the old constants. & Never skips. Not checked: the ui palette defaults, which the toolkit tests pin. Result: Passed, 0.00 s. \\
+  \cd{paint_test} & Gradient stop evaluation (linear, radial, hard and uneven stops, degenerate input), stroke defaults, geometry values. Oracle: hand-computed values. & Never skips. Not checked: how a renderer draws a gradient. Result: Passed, 0.00 s. \\
+  \cd{layout_test} & \cd{UiScale}, \cd{cappedFactor}, \cd{clampScroll}, the four dock functions, \cd{centerIn}, row and column cursors. Oracle: hand-computed rectangles. & Never skips. Not checked: any widget that uses the layout. Result: Passed, 0.00 s. \\
+  \cd{animated_float_test} & Linear midpoint, exact clamp at the target on overshoot, restart from the current value, cubic ease endpoints and symmetry. & Never skips. Real time is never read; only \cd{update(dt)} is driven. Result: Passed, 0.00 s. \\
+  \cd{frame_input_test} & Edge detection over simulated frames: press, hold, release, move, other buttons, wheel accumulation, key and typed-character queues, full-codepoint queue. & Never skips. Not checked: a platform backend that feeds the sink. Result: Passed, 0.00 s. \\
+  \cd{output_target_test} & Choice of surface format and color space for SDR, scRGB, BT.2020 and PQ requests over many enumerations (empty, legacy, duplicates, no extension), plus golden values of the ST 2084 curve. Oracle: the published curve. & Never skips. The shader \cd{output_encode.slang} is not run here, so the golden values are the only automated check of its constants. Result: Passed, 0.01 s. \\
+  \cd{gesture_test} & Tap under the slop, pan above it, cancel, long press, custom slop. & Never skips. Not checked: a real touch screen. Result: Passed, 0.00 s. \\
+  \cd{text_buffer_test} & Gap buffer: empty buffer, insert, move, erase, multi-line views, column clamping, gap growth, generation counter. & Never skips. Not checked: rendering of the buffer. The fuzz target covers random input. Result: Passed, 0.00 s. \\
+  \cd{undo_redo_test} & Undo and redo of insert and erase, redo cleared by a new edit, coalescing of typing and its limits (newline, gap, 64 bytes), empty stacks. & Never skips. Result: Passed, 0.00 s. \\
+  \cd{vk_result_test} & The mapping from \cd{VkResult} to the recovery action of \cd{draw()}: swapchain states stay distinct. & Never skips. No device is created. Result: Passed, 0.00 s. \\
+  \cd{canvas_records_test} & The float records the Canvas emits: clear, rect, outline, SDF shape vertices, images, clip rules, polygon fills with holes, group ids. Oracle: the record layout fixed in the header. & Never skips. Not checked: that a GPU draws the records correctly (see the GPU probes). Result: Passed, 0.00 s. \\
+  \cd{text_fit_test} & \cd{wrapText} breaks with a fixed 5 px per byte font, and a counting allocator that fails a return to per-prefix measurement. & Never skips, but is built only with text. Not checked: real font metrics. Result: Passed, 0.00 s. \\
+  \cd{text_api_test} & A Canvas with no text path asserts in Debug (death test with \cd{fork}); measuring does not abort; the rename aliases still compile; \cd{textOf} returns the Canvas's own text state. & Never skips. Where \cd{fork} does not exist the death test is not run and says so. Result: Passed, 0.15 s. \\
+  \cd{owner_semantics_test} & Compile time only: the types that own Vulkan handles are not copyable. The \cd{static_assert} lines are the test. & Never skips. Nothing runs. Result: Passed, 0.00 s. \\
+  \cd{text_paths_test} & Per-glyph advances of Sharp and Exact agree within 0.5 px, kerned widths agree, and Exact under a 90 degree turn has the turned box of the unturned one. Oracle: Sharp against Exact on one face. & Skips (77) when the test face cannot be read. Ran in the reference run. Not checked: pixels. Result: Passed, 0.01 s. \\
+\end{apalongtable}
+
+\subsection{Toolkit Tests}
+The toolkit tests link the toolkit target and drive widgets through simulated frames; they assert on state and geometry, not on pixels. Table~\ref{tab:cat-ui} lists them.
+
+\stepcounter{LT@tables}\begin{apalongtable}{@{}L{1.5in}L{2.4in}L{1.6in}@{}}{Toolkit Tests}{tab:cat-ui}
+  \toprule
+  \stubhead{Test} & Checks, and against what & Skips; does not cover; result of the reference run \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cd{pager_test} & Page count, drag clamping, one-page settle, fling commit, small drag returns, \cd{update} without a settle, degenerate viewport. & Never skips. Result: Passed, 0.00 s. \\
+  \cd{widget_geometry_test} & Each widget draws and hit-tests from one sub-rectangle; the toolkit compiles without the renderer. & Never skips. Pixels are not looked at. Result: Passed, 0.00 s. \\
+  \cd{ui_state_test} & Text-field state: insertion, deletion, cursor, selection, replacement by an input method. & Never skips. An input method itself is not present. Result: Passed, 0.00 s. \\
+  \cd{theme_test} & Presets, token overrides, density, the role fit policy. & Never skips. Result: Passed, 0.00 s. \\
+  \cd{context_widgets_test} & Every widget through simulated frames: hover, press, release, focus order, Enter and Space, slider drag, text entry. & Never skips. Result: Passed, 0.00 s. \\
+  \cd{context_demo_test} & The demonstration settings screen, driven like an app: values change while the app holds no hover or focus state. & Registered only when the demonstration target exists. Never skips otherwise. Result: Passed, 0.00 s. \\
+  \cd{frame_alloc_test} & A counting global \cd{operator new}: after warm-up, whole UI frames allocate nothing. No timing is used. & Never skips. Not checked: allocations inside the driver. Result: Passed, 0.00 s. \\
+\end{apalongtable}
+
+\subsection{Application Shell Tests}
+The shell tests are pure state machines and conversions; they use no host and no Vulkan. Table~\ref{tab:cat-shell} lists them.
+
+\stepcounter{LT@tables}\begin{apalongtable}{@{}L{1.5in}L{2.4in}L{1.6in}@{}}{Application Shell Tests}{tab:cat-shell}
+  \toprule
+  \stubhead{Test} & Checks, and against what & Skips; does not cover; result of the reference run \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cd{ui_metrics_test} & The scale factor floors at 1.0 and grows above the 1,080 px reference, as a function of the short side, with a floor argument. & Never skips. Result: Passed, 0.00 s. \\
+  \cd{ui_orientation_test} & Wider than tall is horizontal, taller is vertical, a square window is horizontal; phones in both turns. & Never skips. No sensor is read. Result: Passed, 0.00 s. \\
+  \cd{utf16_utf8_test} & UTF-16 to UTF-8 conversion including surrogate pairs, which no desktop path reaches. & Never skips. The JNI side is not built. Result: Passed, 0.00 s. \\
+  \cd{touch_hover_test} & The highlight of a touch: no finger, tap, drag past the 24 px slop, lift, cancel of an untracked gesture. & Never skips. The Android host is not compiled. Result: Passed, 0.00 s. \\
+  \cd{frame_scheduler_test} & On-demand frames: no event gives no frame, input gives one, an animation gives frames until it stops, a bake gives one more. & Never skips. Wake-up of a real host is not checked. Result: Passed, 0.00 s. \\
+\end{apalongtable}
+
+\subsection{Font Engine Tests}
+The font engine is a separate repository, and these tests are registered in its \cd{core/CMakeLists.txt} with the prefix \cd{vfe_}. Table~\ref{tab:cat-vfe} lists them. Where an oracle is named it is FreeType or HarfBuzz, built only for the test; neither is part of the product. Each test takes the fonts directory as its argument and exits 77 when it is missing or empty, so without the argument most of them skip.
+
+\stepcounter{LT@tables}\begin{apalongtable}{@{}L{1.5in}L{2.4in}L{1.6in}@{}}{Font Engine Tests}{tab:cat-vfe}
+  \toprule
+  \stubhead{Test} & Checks, and against what & Skips; does not cover; result of the reference run \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cd{vfe_gpos_kern_test} & GPOS kern-pair extraction against the real tables of New Computer Modern. No FreeType. & Skips without the face directory. Only one family is tried. Result: Passed, 0.07 s. \\
+  \cd{vfe_glyph_raster_test} & Per-size glyph rasterization: size is the size, coverage is coverage, whitespace differs from a missing glyph, target scripts come out. Oracle: real outlines through FreeType. & Skips without fonts. No hinting. Result: Passed, 0.11 s. \\
+  \cd{vfe_area_raster_test} & The quality gate of analytic area coverage on the CPU against FreeType's smooth rasterizer. & Skips without fonts. The GPU version of the arithmetic is not run. Result: Passed, 1.50 s. \\
+  \cd{vfe_area_union_test} & The overlap union against closed-form coverage of axis-aligned rectangles, with both windings. & Never skips. Only rectangles. Result: Passed, 0.00 s. \\
+  \cd{vfe_wide_math_test} & The portable 128-bit multiply and divide give exactly the quotient of native \cd{__int128} on edge cases and a seeded sweep. & Exits 77 where \cd{__int128} does not exist. Ran in the reference run. Result: Passed, 0.34 s. \\
+  \cd{vfe_raster_font_test} & How far a drawn glyph lands from the pen position under the quantized subpixel phases. & Skips without fonts. Result: Passed, 0.34 s. \\
+  \cd{vfe_cell_key_test} & The two key codecs of the raster cache, including the historical bug and exhaustive sweeps. & Never skips. Result: Passed, 0.00 s. \\
+  \cd{vfe_shelf_packer_test} & The atlas packer, in particular that a failed placement leaves the packer unchanged. & Never skips. Result: Passed, 0.00 s. \\
+  \cd{vfe_outline_cache_test} & The outline cache behind Exact text: a second lookup is a hit without a FreeType call, and the box of \cd{H} turned by 90 degrees. & Skips without fonts. Result: Passed, 0.02 s. \\
+  \cd{vfe_sfnt_test} & The first-party sfnt reader against FreeType on every font of the directory: header tables, every advance, the whole cmap, names, then truncated and damaged input. & Skips without fonts. Covers only the fonts found. Result: Passed, 9.93 s. \\
+  \cd{vfe_outline_compare_test} & First-party glyph outlines (glyf and CFF) against FreeType point for point on every glyph, unhinted and in font units. & Skips without fonts. Result: Passed, 11.69 s. \\
+  \cd{vfe_outline_synth_test} & Fonts built in memory with every composite flag and the rarer CFF operators, compared with FreeType on the same bytes. & Never skips. Result: Passed, 0.00 s. \\
+  \cd{vfe_fuzz_test} & A seeded mutation loop and adversarial fonts (composite bombs and loops, runaway subroutines) through parse and outline loading; nothing may crash or run away. & Skips without fonts. It is not libFuzzer. Result: Passed, 8.32 s. \\
+  \cd{vfe_face_compare_test} & The first-party \cd{RasterFace} against FreeType: metrics, code-point coverage up to U+2FFFF, advance and bearings at nine sizes and every phase. & Skips when no font is found. Result: Passed, 33.98 s. \\
+  \cd{vfe_var_compare_test} & Variable TrueType instances against FreeType's variation engine, point for point and advance for advance. & Skips when no variable font is found. Ran in the reference run on three fonts (Adwaita Sans regular and italic, Inter variable): 105 instances and 409,080 glyph loads, 0 mismatches. Result: Passed, 7.31 s. \\
+  \cd{vfe_shaper_test} & The first-party GSUB, GPOS and mark shaper against HarfBuzz, glyph by glyph, with each optional feature on. & Not built without HarfBuzz; skips without fonts. A font that meets an unimplemented lookup is counted apart. Result: Passed, 7.09 s. \\
+\end{apalongtable}
+
+\subsection{GPU Probes}
+The probes create a real Renderer on a headless surface, draw a fixed scene, read the frame back, and assert structural pixels, never a hash across drivers. All of them exit 77 when there is no headless surface or the shaders are missing. Table~\ref{tab:cat-gpu} lists them. All five run on the first suitable GPU in enumeration order; in the reference run that was the Intel UHD Graphics.
+
+\stepcounter{LT@tables}\begin{apalongtable}{@{}L{1.5in}L{2.4in}L{1.6in}@{}}{GPU Probes}{tab:cat-gpu}
+  \toprule
+  \stubhead{Test} & Checks, and against what & Skips; does not cover; result of the reference run \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cd{shape_outline_probe} & The border of \cd{rectOutline} follows the rounded corners: the pixel at the old sharp corner stays background and only the band is lit. Oracle: the known colors at chosen pixels, within 8 levels. & Skips (77) without a headless surface or the shape shader. Only one shape. Result: Passed, 0.07 s. \\
+  \cd{renderer_lifecycle_test} & Resize, minimize and restore, surface loss and regain, and repeated create and destroy under load, each followed by a drawn frame with the right center color. & Skips (77) without a headless surface or the shaders. Not checked: a real compositor. Result: Passed, 0.24 s. \\
+  \cd{text_edge_probe} & The shader and the sRGB view store the text-edge blend of \cd{text_cover_test}: pink must not clamp toward white and a rose edge on navy keeps its hue. & Skips (77) without a headless surface, shaders, or the face. Ran in the reference run. Result: Passed, 0.09 s. \\
+  \cd{text_r16_probe} & The same text through an 8-bit atlas and a 16-bit \cd{R16_UNORM} atlas in one Renderer: the frames must differ (the 16-bit data reached the sampler), no pixel may differ by more than 12 levels, and the text must draw. On a driver without \cd{VK_EXT_headless_surface} (the NVIDIA proprietary driver) it uses an unmapped X11 window (commit 85aee30). & Skips (77) when neither a headless surface nor an X11 display exists, shaders are missing, or the face is missing. Ran in the reference run. One 320 by 160 frame of two glyphs. Result: Passed, 0.09 s. \\
+  \cd{gpu_smoke_test} & Every draw path: overlay curves, SDF shapes, images, clipping, rotation, text when a face exists, and the frame statistics. Structural facts such as the center being the color just drawn. & Skips (77) without a headless surface or shaders. Built only with text. Result: Passed, 0.09 s. \\
+\end{apalongtable}
+
+On the reference machine's two GPUs, the probe \cd{text_r16_probe} was run separately, with a face present. Table~\ref{tab:cat-r16} gives that result, which is the evidence that the probe passes where the headless extension is missing; the figures are from \cd{docs/baseline/r16_text_T34.txt} of the font engine.
+
+\begin{apatable}{Result of text\_r16\_probe on the Two GPUs, 8-Bit against 16-Bit Atlas}{tab:cat-r16}
+  \begin{tabular}{@{}L{2.3in}CCC@{}}
+    \toprule
+    \stubhead{GPU} & Pixels compared & Differing & Largest difference \\
+    \midrule
+    NVIDIA GeForce RTX 3050 Laptop (unmapped X11 window) & 102,400 & 316 & 3 \\
+    Intel UHD Graphics & 102,400 & 476 & 2 \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{The largest difference is the largest channel difference, in levels out of 255. No pixel differed by more than 12 levels. The probe also passed in the final \cd{ctest} run, which does not record these figures.}
+\end{apatable}
+
+\subsection{Capture, Interop, and Pixel Hash}
+Four tests do not fit the other groups: the capture test, the interop test, the pixel hash, and the Lean proofs. The catalogue check is listed after them. Table~\ref{tab:cat-rest} lists them.
+
+\stepcounter{LT@tables}\begin{apalongtable}{@{}L{1.5in}L{2.4in}L{1.6in}@{}}{Capture, Interop, Pixel Hash, Proofs, and Catalogue Check Tests}{tab:cat-rest}
+  \toprule
+  \stubhead{Test} & Checks, and against what & Skips; does not cover; result of the reference run \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cd{capture_smoke_test} & \cd{capture_main} with no window system renders one shape scenario to a 96 by 64 frame and the PNG file lands. & Skips (77) without a headless surface or the shaders. The PNG content is not compared. Result: Passed, 0.07 s. \\
+  \cd{vkc_interop_test} & A headless Renderer, a \cd{vkc::ExternalDevice} built from \cd{deviceInterop()}, then \cd{import\_device} and one kernel (\(v \cdot 2 + 1\)). Both outcomes pass: the import is refused (older Renderer: no timeline semaphores) and the kernel runs on the compute library's own device, or the import is accepted and the kernel runs on the shared device. With the Renderer enabling buffer device addresses and timeline semaphores, the import is accepted on the Intel UHD. & Skips (77) when built without \cd{VKC_DIR}, without a surface, shaders, or a GPU. Ran in the reference run, built with \cd{VKC_DIR}. One trivial kernel. Result: Passed, 0.09 s. \\
+  \cd{canvas_scene_hash} & \cd{canvas_bench --check-hash}: fixed scenes (shape UI, curve UI, polygon map, antialiasing grid, empty overlay) render to the same FNV-1a hash as the stored value of \cd{golden_hashes.txt}, keyed by device name and size. & Skips (77) on a device with no stored entry, without a headless surface, or without shaders or the face. It ran in the reference run on the Intel UHD and passed against the line re-recorded for that device (Section~\ref{sec:cat-hashfail}). Hashes are per device; a different driver version can need a new entry. The lines of the RTX 3050 (1920 by 1080) and of the Intel UHD at 1003 by 611 were re-recorded afterwards and check as identical by hand, but this test itself checks only the line of the default device. Result: Passed, 14.22 s. \\
+  \cd{canvas_lean_proofs} & \cd{sh tools/lean_check.sh} (\cd{dev/CMakeLists.txt}, label \cd{proofs}, \cd{SKIP_RETURN_CODE 77}): runs \cd{lake build} in \cd{proofs/} and fails on a build error, on any \cd{sorry}, and on any axiom outside the three standard ones of Lean (\cd{propext}, \cd{Quot.sound}, and the choice axiom). What it proves is listed in the formal verification appendix. & Skips (77) when \cd{lake} is not installed. It checks models of the formulas in unbounded integers, not the C++; IEEE rounding, NaN, and \cd{std::pow} are outside it. In the reference run it ran, did not skip, and passed; the proofs were already built, and a first build takes longer. Result: Passed, 0.99 s. \\
+  \cd{canvas_catalog_check} & \cd{python3 -I tools/check_test_catalog.py}: every test registered in a \cd{CMakeLists.txt} of the canvas repository or of the sibling font engine has a row in this appendix, and every name in this appendix is registered. It reads the CMake files and this file, nothing is built. & Never skips; it is registered only when CMake finds a Python 3 interpreter and testing is on. Does not check what a row says, only that the name is present. In the reference run it passed; the script prints \texttt{test catalogue ok: 54 tests}. In an earlier run it failed only because the row of \cd{canvas_lean_proofs} did not exist yet. Result: Passed, 0.02 s. \\
+\end{apalongtable}
+
+\subsection{Stages of the Audit Script}
+The script \cd{tools/audit.sh} runs the whole set of tests more than once; Table~\ref{tab:audit-stages-detail} states what each stage runs and when it skips itself. Chapter~\ref{ch:testing} gives the switches.
+
+\begin{apatable}{What Each Stage of tools/audit.sh Runs}{tab:audit-stages-detail}
+  \begin{tabular}{@{}rL{1.5in}L{3.0in}@{}}
+    \toprule
+    \stubhead{No.} & Stage & Command and skip rule \\
+    \midrule
+    1 & Inventory & \cd{python3 tools/check_deps.py}; skips the font-engine rule when \cd{FONT_ENGINE_DIR} does not exist. \\
+    2 & Configure, headers & \cd{cmake -S dev -B <dir> -G Ninja -DCMAKE_BUILD_TYPE=Debug} and the target \cd{check_headers}. \\
+    3 & Build, tests & \cd{cmake --build} and \cd{ctest --output-on-failure}: all 54 tests of this appendix. \\
+    4 & Size & \cd{tools/size_report.sh}; off with \cd{VK_AUDIT_SIZE=0}. \\
+    5 & Validation & A tree with \cd{-DVCE_VK_VALIDATION=ON}; runs four GPU binaries (\cd{text_edge_probe}, \cd{shape_outline_probe}, \cd{gpu_smoke_test}, \cd{renderer_lifecycle_test}); skipped when the layer is not installed; a binary that exits 77 is printed as skipped; a validation message fails. \\
+    6 & Sanitizers & A tree with \cd{-DVCE_DEV_SANITIZE=ON}; \cd{ctest} again with leak detection. \\
+    7 & Soak & \cd{ctest -R 'renderer_lifecycle_test|gpu_smoke_test' --repeat until-fail:5}. \\
+    8 & Fuzz & With \cd{clang++}: \cd{utf8_fuzz}, \cd{text_buffer_fuzz}, \cd{html_strip_fuzz}, \cd{utf16_fuzz}, 5 seconds each; skipped without \cd{clang++}. \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{The validation stage does not include \cd{text_r16_probe}, so the probe that uses an X11 window is not run under the validation layer.}
+\end{apatable}
+
+\subsection{The Pixel Hash and Its Re-Recording}\label{sec:cat-hashfail}
+Earlier in the day \cd{canvas_scene_hash} failed on the Intel UHD Graphics (TGL GT1) at 1920 by 1080, the device and size that the benchmark picks on this machine: four of its eight scenes differed from the line stored on 2026-12-19. Table~\ref{tab:cat-hashes} lists the stored values and the values measured then. It passes in the reference run, after the line was re-recorded.
+
+\begin{apatable}{Pixel Hash of Each Scene Before the Re-Recording}{tab:cat-hashes}
+  \begin{tabular}{@{}L{1.9in}L{1.45in}L{1.45in}L{0.7in}@{}}
+    \toprule
+    \stubhead{Scene} & Old line & Measured then & Result \\
+    \midrule
+    {\cd{empty}} & \cd{792bed5a3f02a383} & \cd{792bed5a3f02a383} & Equal \\
+    \cd{ui-curves} & \cd{8924a97412f08e2e} & \cd{4f45cfa423c0b08b} & Differs \\
+    {\cd{map}} & \cd{6da3d6cf6df17f70} & \cd{c7a4544ab815602f} & Differs \\
+    \cd{map-grid4} & \cd{4c01885c3562c798} & \cd{bc0e1ec0203d9e32} & Differs \\
+    \cd{ui-curves+map-grid4} & \cd{5b9b31dc606d028d} & \cd{c03c10e9a80a169f} & Differs \\
+    \cd{ovl-curves} & \cd{d28d1056cfdb7c23} & \cd{d28d1056cfdb7c23} & Equal \\
+    \cd{ovl-map} & \cd{30104e124bb80201} & \cd{30104e124bb80201} & Equal \\
+    \cd{ovl-map-grid4} & \cd{53922bdd1fc69203} & \cd{53922bdd1fc69203} & Equal \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{The scenes that differed draw text or shapes; the scenes that matched (the empty scene and the three overlay scenes) are unchanged.}
+\end{apatable}
+
+The cause is proven. The old state of 2026-12-19, the canvas at commit e7bb0a0 and the font engine at commit c7e514a, was built in a separate tree (\cd{/home/nerio/pkg_t30/e2old}). There all eight hashes reproduce the stored line exactly, and the check prints \texttt{hash check ... identical}. So the harness and the stored values were valid. The four scenes that differ now are the ones that draw text and shapes, and the engine changed since: the font engine declares pixel changes in its work packages T20, T25, T26, T27, and T29, and the canvas itself changed with the port to the new interface.
+
+The Intel UHD line at 1920 by 1080 of \cd{dev/bench/golden_hashes.txt} was therefore re-recorded. The new values, in the order of the table, are \cd{792bed5a3f02a383}, \cd{4f45cfa423c0b08b}, \cd{c7a4544ab815602f}, \cd{bc0e1ec0203d9e32}, \cd{c03c10e9a80a169f}, \cd{d28d1056cfdb7c23}, \cd{30104e124bb80201}, and \cd{53922bdd1fc69203}; the scenes \cd{empty} and \cd{ovl-*} did not change. The old line is kept in \cd{docs/baseline/golden_hashes_2026-12-19.txt}. The new hashes are deterministic over three runs. One gap remains: the re-recording does not separate the effect of the text engine alone from the effect of the canvas port, because both changed between the two states and no state in between was built.
+
+The stored file also holds a line for the NVIDIA GeForce RTX 3050 Laptop GPU at 1920 by 1080 and one for the Intel UHD at 1003 by 611. Both were stale and were re-recorded afterwards by hand, because the test checks only the default device (the Intel UHD at 1920 by 1080). For the RTX the command is \cd{VK_LOADER_DRIVERS_SELECT='nvidia*' canvas_bench --x11 --check-hash}, since the NVIDIA driver has no \cd{VK_EXT_headless_surface}; for the small size it is \cd{canvas_bench --res 1003x611 --check-hash}. Before the re-recording both printed \texttt{DIFFERENT}; each new line is identical over three runs and then prints \texttt{identical}. On the RTX, \cd{empty} and the three \cd{ovl-*} scenes did not change (\cd{792bed5a3f02a383}, \cd{45168edf2ee11b45}, \cd{cdfd88f2f6087776}, \cd{7359587a8b83d471}), and the other four did. On the Intel at 1003 by 611, the same four scenes changed. The old file is kept in \cd{docs/baseline/golden_hashes_2026-12-24_before_rtx.txt}. The overlay scenes do not match across the two GPUs: the Intel hashes \cd{d28d1056cfdb7c23}, \cd{30104e124bb80201}, and \cd{53922bdd1fc69203} differ from the RTX ones above, and only \cd{empty} is equal on both.
+
+\subsection{Why the Earlier Run Skipped Six Tests}\label{sec:cat-why-skipped}
+The first reference run of 2026-12-24 ran 52 tests, passed 46, and skipped 6: \cd{text_paths_test}, \cd{text_edge_probe}, \cd{text_r16_probe}, \cd{canvas_scene_hash}, \cd{vkc_interop_test}, and \cd{vfe_var_compare_test}. Three separate causes explain them.
+\begin{itemize}
+  \item The first four needed a text face. The fallback face, used when the canonical face is not checked in, pointed at \cd{platform/android/app/src/main/assets/fonts/font.otf} of the font engine, which no longer exists. The fix is in \cd{core/CMakeLists.txt} and \cd{dev/bench/CMakeLists.txt}: the fallback is now \cd{assets/fonts/latinmodern/lmroman10-regular.otf} of the font engine, and \cd{VCE_BENCH_FONT} is a cache variable, so a tree can set it with \cd{-DVCE_BENCH_FONT=<file>}.
+  \item \cd{vkc_interop_test} is built only when \cd{VKC_DIR} points at the compute library; the earlier tree was configured without it.
+  \item \cd{vfe_var_compare_test} needs at least one variable font; \cd{VFE_TEST_VARFONTS_DIR} was empty.
+\end{itemize}
+The later runs, including the reference run, were configured with all of these set, and then no test was skipped.
+
+\subsection{Keeping the Catalogue Honest}
+The command below reads every \cd{CMakeLists.txt} of the repository (build directories and \cd{third_party} are skipped) and, when the sibling font engine checkout exists, the engine's \cd{core/CMakeLists.txt}. It prints the number of tests when this appendix and the registrations agree; on this tree it prints \texttt{test catalogue ok: 54 tests}. Since the test \cd{canvas_catalog_check} runs the same script, a registration without a row also fails \cd{ctest}.
+\begin{small}
+\begin{verbatim}
+python3 -I tools/check_test_catalog.py
+\end{verbatim}
+\end{small}

@@ -1,0 +1,39 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Capture and Roadmap}\label{ch:roadmap}
+This chapter describes the headless capture tool, which is the supported way to look at rendering output, and then states where the project stands. The roadmap file \cd{docs/ROADMAP.md} remains the canonical statement of direction, and the refactor log is \cd{docs/REFACTOR_ROADMAP.tex}; this chapter is a snapshot of both.
+
+\section{Headless Capture}
+Rendering has no golden-image test suite. States of the interface are verified visually, and the capture tool produces the images without a window or a compositor. It has three parts.
+\begin{itemize}
+  \item A headless surface provider implements the surface seam with the headless surface extension of Vulkan \parencite{khronos2018vulkan}. The whole renderer path, including the swapchain, the render pass, the pipelines, and drawing, runs unchanged, and the swapchain presents to nothing. A caller checks first that the extension is supported, because it is a property of each driver; the NVIDIA driver on the reference machine does not offer it, which is why the benchmark runs on the integrated GPU.
+  \item A readback call copies the last drawn image to host memory as tightly packed eight-bit RGBA, so the bytes are ready for a PNG file without swizzling. It waits for the device to be idle and is therefore not a hot path.
+  \item A generic runner takes a list of scenarios, each with a path and a function that draws one state, and a configuration with one-time setup such as uploading the text atlas. It renders each scenario and writes one PNG per scenario below an output folder.
+\end{itemize}
+The runner accepts flags for the output folder, the frame size, a supersampling factor from one to eight, a substring filter, and a list mode. Since the refactor it asks no window system for anything: it links only the engine target, takes its shaders from the folder \cd{assets} beside the executable or from \cd{CaptureConfig::assets_dir}, and takes the frame size from \cd{--frame} or from a default of 1280 by 720. A test, \cd{capture_smoke_test}, covers it. Names are chosen by the application: segments of the form number-label, separated by a slash, give the folder tree of the output. Captures are deterministic, so scenarios build synthetic states and never depend on live devices. The tool is for development only, and a consumer should build its capture target in debug configurations alone.
+
+\section{The Refactor Phases}
+The refactor of 2026-12-19 was planned in a roadmap of its own and executed in phases, each of which left the tests green. Table~\ref{tab:refactor} lists them with what each changed.
+
+\begin{apatable}{Phases of the Refactor of 2026-12-19}{tab:refactor}
+  \begin{tabular}{@{}lL{4.6in}@{}}
+    \toprule
+    \stubhead{Phase} & Result \\
+    \midrule
+    0 & Baseline recorded: 27 of 27 tests. \\
+    1 & Canvas-owned shaders and seams: the framework's own shader folder, its own asset reader, one shader CMake module without SDK paths. \\
+    2 & Color, paint, and geometry as three CPU-only libraries; one palette; the output color-space policy moved into color. \\
+    3 & Font engine split into a CPU library and a GPU library; the curve rasterizer, the old text renderer, and the stroke glyphs erased; the outline cache added. \\
+    4 & Text out of the canvas: the text library, the text canvas, the opaque attachment slot, and the emitter seam. \\
+    5 & Font engine detached from the repository and found through \cd{FONT_ENGINE_DIR}; text optional through \cd{VCE_WITH_TEXT}. \\
+    6 & Tidy: the pass seam, the atlas pipeline moved to the text target, Vulkan out of the public headers, capture without Wayland, duplicates removed, \cd{wip/} pruned, the umbrella deprecated. \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{Three interleaved changes of the same day are covered elsewhere: the three text paths (Chapter~\ref{ch:textpaths}), render on demand (Chapter~\ref{ch:ondemand}), and the compute relationship and benchmark (Chapters~\ref{ch:interop} and~\ref{ch:performance}).}
+\end{apatable}
+
+The older roadmap phases, from foundation through audit closure and the performance pass, are all complete. The deferred item is the generator decision gate, which is reopened only if a consumer reports an unacceptable binary, build-time, or audit cost with numbers.
+
+\section{Current Position}
+At the time of this edition, all planned phases are complete and the tree is in maintenance. The audit finding that long historical narratives in code comments should move to the decision records remains open. The one remaining administrative step recorded in the roadmap is to archive the former repository of the application shell, which is a hosting setting and needs no code change. Two items are left open on purpose. The compute interop is refused today and has a known route forward (Chapter~\ref{ch:interop}). The moving polygon map is the one frame cost that misses 60 frames per second, and the winding path of the coverage shader is where a speed-up would have to come from (Chapter~\ref{ch:performance}).
+
+Until a consumer reports a need, the work is maintenance, and any change follows the rules of this manual: one canonical place for each fact, a failing test before each bug fix, a measurement before each performance claim, and no frame drawn that nobody asked for.

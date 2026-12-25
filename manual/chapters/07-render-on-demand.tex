@@ -1,0 +1,84 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{The Shell and Render on Demand}\label{ch:ondemand}
+The application shell is the part of the framework that runs a program: it owns the window, the event loop, the platform hosts, the paths, the orientation, and the rule about when a frame is drawn. Its own manual, \cd{app_shell/docs/app_shell.tex}, is the reference for the host and view interfaces. This chapter covers what changed on 2026-12-19, because it changed the behavior of every application: a live program now draws only when something asked for a frame.
+
+\section{The Requirement}
+The author's requirement of 2026-12-19 was that the GPU must not burn on any option. The rule that follows, repeated in \cd{CLAUDE.md}, is that an application never renders continuously to animate static content; it requests frames. An untouched window must cost no CPU and no GPU.
+
+The cause of the old behavior was found by measurement and not assumed. The Wayland host blocked in \cd{poll()} with a timeout of 250 ms, which woke the process four times a second even when it was idle. The Windows demonstration drew on every loop iteration. The renderer's default present mode was mailbox, which does not throttle to the display, so a loop that drew on every iteration ran flat out. Android and Wayland had no working \cd{invalidate()}, and a worker thread had no way to ask for a frame.
+
+\section{The Frame Scheduler}
+The state machine of the contract is \cd{FrameScheduler} in \cd{app_shell/frame_scheduler.hh}. It is pure bookkeeping, with no clock, no Vulkan, and no platform header, so its rules are covered by a unit test, \cd{frame_scheduler_test}, instead of being inferred from a GPU graph. Table~\ref{tab:scheduler} lists its interface.
+
+\begin{apatable}{The Interface of the Frame Scheduler}{tab:scheduler}
+  \begin{tabular}{@{}L{2.2in}L{3.9in}@{}}
+    \toprule
+    \stubhead{Call} & Meaning \\
+    \midrule
+    \cd{requestFrame()} & Something changed that the screen must show: input, a resize, data from another thread, an application timer. Idempotent until the frame is taken. \\
+    \cd{requestAnimationFrame()} & The same effect, spelled for a frame that is mid-animation and asks for the next one. Nothing repeats by itself. \\
+    \cd{noteTextAtlasBaked()} & The renderer baked glyphs while drawing. Exactly one more frame shows them, however many bakes happened. \\
+    \cd{haveWork()} & True when a frame is waiting. It is passed to \cd{Host::pump()}. \\
+    \cd{takeFrame()} & True means draw now; the request is consumed. \\
+    \cd{endFrame(animating, atlasBaked)} & Called after drawing: \cd{animating} schedules the next frame, \cd{atlasBaked} the one extra frame. \\
+    \cd{setContinuous(true)} & The explicit opt-in to draw on every iteration. Never the default. \\
+    \cd{framesTaken()} & The number of frames handed out; an idle screen must not move it. \\
+    \bottomrule
+  \end{tabular}
+\end{apatable}
+
+The contract has four rules. No event means no frame. Input means exactly one frame. An animation draws frames until it calls \cd{endFrame(false)}. A text bake schedules exactly one extra frame. The first frame is always owed, so a new scheduler answers true once.
+
+\section{The Loop}
+The loop that every host expects is short.
+\begin{small}
+\begin{verbatim}
+FrameScheduler frames;
+while (!host->quitRequested()) {
+    host->pump(frames.haveWork());     // blocks while idle
+    if (host->takeFrameRequest()) frames.requestFrame();
+    if (frames.takeFrame()) {
+        bool animating = drawFrame();  // true: still moving
+        frames.endFrame(animating, renderer.takeTextAtlasBaked());
+    }
+}
+\end{verbatim}
+\end{small}
+Everything that can change the screen reaches the loop through the host. The hosts report a wanted frame for input, a resize, an expose, a timer tick, \cd{postAppEvent()}, and \cd{invalidate()}. The new call \cd{Host::requestFrame()} is safe from any thread and wakes a \cd{pump()} that is blocked. It does so through \cd{wakeLoop()}, which is the frame-waker seam of the platform header: an eventfd on Wayland, the looper's eventfd on Android, and a null message on Win32. The method \cd{wakeLoop()} has a default that does nothing, so a host outside the tree still compiles, although it then cannot be woken from another thread. The call \cd{invalidate()} now implies \cd{requestFrame()} on every host; on Wayland and Android it used to do nothing.
+
+\section{Pacing: FIFO by Default}
+Drawing on demand is not enough for an animation, which asks for a frame again and again. If the present mode does not wait for the display, that loop runs unthrottled. The renderer's default present policy is therefore \cd{PresentPolicy::Vsync}, which selects the first-in first-out mode of the Vulkan presentation engine \parencite{khronos2018vulkan}, on every platform. The earlier default, \cd{Latency}, which selects mailbox, is now an explicit opt-in for an unthrottled live preview, and the caller owns its cost. This was chosen over per-host frame callbacks because it fixes Win32 and Android too and needs no code in each host.
+
+There is one caveat. With first-in first-out presentation, a hidden or occluded window whose compositor withholds frame callbacks can block inside \cd{draw()} while it animates.
+
+\section{Measured Idle and Animated Cost}
+The numbers come from \cd{docs/PERFORMANCE.md}. The sample is \cd{app_shell/os/idle_sample.cc}, a 640 by 360 window with one panel and a button, built in Release and run in a Wayland session on the reference machine, where the renderer selected the integrated Intel UHD GPU. A run lasts 30 seconds with three seconds of settling; the CPU is read from the process statistics over the last 20 seconds. Table~\ref{tab:idle} gives the results before and after the change.
+
+\begin{apatable}{Idle and Continuous Rendering Before and After On-Demand Frames}{tab:idle}
+  \begin{tabular}{@{}L{2.0in}L{1.1in}L{1.2in}L{1.0in}@{}}
+    \toprule
+    \stubhead{Case} & Frames in 30 s & CPU over 20 s & Wake-ups per 10 s \\
+    \midrule
+    Before: draw every iteration & 108,561 & 31.9\% of a core & not applicable \\
+    Before: dirty flag, 250 ms poll & 2 & 0\% & 40 \\
+    After: on demand (default) & 2 & 0\% & 0 \\
+    After: continuous, mailbox & 72,281 & 16.1\% & not applicable \\
+    After: continuous, FIFO & 3,486 & 2.2\% & not applicable \\
+    After: looping animation, FIFO & 3,592 & 1.7\% & not applicable \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{The two frames of an idle run are the startup frame and the compositor's first resize; a 20-second idle window draws none. The animated and FIFO rows ran on a 120 Hz output, about 116 and 120 frames per second.}
+\end{apatable}
+
+Three points need care when reading the table. First, the conclusive idle evidence is the frame counter, the CPU ticks, and the wake-up count: zero frames, zero ticks, and zero wake-ups against four wake-ups per second before. Second, the reading of GPU busy time from the integrated GPU's idle-state residency was not stable on a shared desktop: the same build read 94.8\% in one window and 1.5\% in the next, so it is conclusive only for the two busy cases, which read 99.9\% and 97.5\% busy without throttling. While animating with FIFO, it read 45 to 53\% in a noisy session. Third, the discrete GPU is not used by the sample, and its utilization of 0.6 to 27\% belongs to the rest of the desktop.
+
+\section{Opting Into Continuous Rendering}
+An application that really changes every frame, such as a game or a live video preview, calls \cd{FrameScheduler::setContinuous(true)}, which makes \cd{haveWork()} and \cd{takeFrame()} always true. It is never a default, and showing something that does not move is never a reason for it. An application that only needs a timer should request a frame from the timer, not draw in a loop.
+
+\section{Consequences for Applications}
+\begin{itemize}
+  \item Anything that relied on the old periodic wake-up of the Wayland host to notice a change must call \cd{Host::requestFrame()} or \cd{postAppEvent()} instead.
+  \item Worker threads request frames; they do not touch the renderer.
+  \item An event-driven host feeds \cd{Renderer::takeTextAtlasBaked()} to \cd{endFrame}, so a new text size shows on the next frame without a polling timer.
+  \item The Windows demonstration blocks in \cd{GetMessageW} and draws once per message batch, and the Linux loop in the platform notes blocks with \cd{dispatch(-1)}.
+\end{itemize}

@@ -1,0 +1,327 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage[hidelinks]{hyperref}
+\usepackage{amssymb}
+
+\newcommand{\todo}{$\square$}
+\newcommand{\done}{$\blacksquare$}
+\newcommand{\code}[1]{\texttt{#1}}
+\newenvironment{userquote}{\begin{quote}\itshape}{\end{quote}}
+
+\title{vk\_canvas Refactor Roadmap\\\large One library, one responsibility}
+\author{Minervarr}
+\date{Created 2026-12-10 \quad Last updated 2026-12-19}
+
+\begin{document}
+\maketitle
+
+\noindent\textbf{How to use this file.} This is the durable memory of the
+vk\_canvas refactor, and it now lives in the framework itself
+(\code{docs/REFACTOR\_ROADMAP.tex}). It is separate from the application's
+\code{ROADMAP.tex}. The live execution plan, with the order and status of the
+phases, is \code{/home/nerio/code/minervarr/UPGRADE\_ROADMAP.tex}. Read
+sections~\ref{sec:philosophy} and~\ref{sec:target} before starting any work.
+Update the checklists and the phase log (section~\ref{sec:log}) whenever work
+advances. If code and this file disagree, fix one of them in the same commit.
+All commits go through \code{git\_wrapper}, never plain \code{git}.
+
+\tableofcontents
+
+%--------------------------------------------------------------------
+\section{Philosophy}\label{sec:philosophy}
+%--------------------------------------------------------------------
+The direction comes from the owner's own words, kept as written (typos
+included).
+
+\begin{userquote}
+``I think this vk\_canvas, is the canva as the name suggest, the font brush is
+other, the colors too, idk; I wanna follow that phylosophy''
+\end{userquote}
+
+\begin{userquote}
+``I mean like erase it completely from vk\_canva, got it? so if I wanna use
+fonts I have to clone that engine and wire it with vk\_canva''
+\end{userquote}
+
+\begin{userquote}
+``Next time when I clone it, would the git history also be clonned? I don't
+know, maybe it can download the vulkan\_font\_engine too so I'd have a
+duplicate...''
+\end{userquote}
+
+\begin{userquote}
+``I'd like to use the bezier curves cache method instead of any other as it
+really ensures high quality.''
+\end{userquote}
+
+\begin{userquote}
+``Now that we are going to refactor it, what else can be improved?''
+\end{userquote}
+
+What this means in practice:
+\begin{itemize}[nosep]
+  \item The canvas draws shapes and nothing else. Fonts, brushes (paint,
+        stroke) and colours are each their own library.
+  \item The font engine is not part of vk\_canvas. Whoever wants text clones the
+        engine and wires it in.
+  \item There is exactly one copy of the engine in a checkout, owned by the
+        top-level project. No nested copy, so no duplicate clone.
+  \item Fonts follow the Bezier-curve approach with a cache: exact outlines,
+        cached per (font, glyph), drawn by the GPU. No SDF or MSDF atlas in the
+        path that needs the highest quality.
+\end{itemize}
+
+Principles carried over from \code{ROADMAP.tex}, which still apply:
+\begin{enumerate}[nosep]
+  \item \textbf{No all-in-one library.} Every subsystem is its own CMake target.
+        An app links only the targets it calls.
+  \item \textbf{One-way dependencies.} Lower layers never include higher ones.
+  \item \textbf{Generic goes down, specific stays up.}
+  \item \textbf{Pay for what you use.}
+  \item \textbf{Measure, do not claim.}
+  \item \textbf{Test first.} Pure logic gets a CPU-only \code{assert()} test.
+  \item \textbf{No forking of framework internals.}
+  \item \textbf{One canonical place per fact.}
+  \item \textbf{Tooling.} Plain \code{git} is fine for reading; commit and push
+        only through \code{git\_wrapper}. Documentation is \code{.tex}.
+\end{enumerate}
+
+%--------------------------------------------------------------------
+\section{Why now: audit findings}
+%--------------------------------------------------------------------
+The trigger was the title ``The Fibonacci Spiral'' in the Fibonacci video
+looking monospaced. The audit found that this is a font-selection problem and
+not a kerning bug, and it found the structural issues below.
+
+\begin{longtable}{p{4.2cm}p{10.3cm}}
+\toprule
+\textbf{Finding} & \textbf{Evidence} \\
+\midrule
+\endhead
+Title looks monospaced &
+  \code{tex/src/text.cc:37-52}: \code{default\_font\_path()} runs
+  \code{fc-match serif}, which resolves to IPAMincho (\code{spacing=mono}, all
+  Latin advances equal, no \code{GPOS} or \code{kern}). HarfBuzz shapes it
+  correctly; the font is the problem. \\
+Manito has its own text path &
+  \code{tex/} uses FreeType and HarfBuzz directly. It never calls the
+  vk\_canvas font engine. No glyph cache: the face is re-opened on every
+  \code{Text()} call. \\
+Glyph fill quality &
+  Glyphs are filled by the generic winding pass with a $4\times4$ supersampled
+  grid (16 samples) on edge pixels. This is the real quality limit, not the
+  outlines. \\
+Font engine is one archive &
+  \code{vk\_font\_core} links Vulkan, FreeType and msdfgen PUBLIC. Only
+  \code{gpu\_util}, \code{curve\_rasterizer}, \code{msdf\_renderer} and
+  \code{glyph\_baker} are Vulkan-dependent; the rest is CPU. \\
+Canvas shaders live in the font repo &
+  \code{composite\_*}, \code{tiling} and \code{coverage} sit in the font
+  engine's \code{shaders\_src/}. \code{composite\_frag.slang:1} includes
+  \code{output\_encode.slang} from vk\_canvas (a reverse include). The
+  \code{CompositePush} layout is checked across two repos by a CMake script. \\
+Asset seam split across repos &
+  \code{core/gpu/platform.hh:17} takes \code{AssetReader} from the font
+  engine. \\
+No brush, paint or stroke type &
+  Fill is an implicit \code{Color}. Stroke is a bare \code{thickness}.
+  Gradients are two \code{rectGradient} overloads (rects only). Tone state is
+  mutable floats on \code{Canvas}. \\
+Three colour palettes &
+  \code{col::} in \code{canvas.hh}, \code{ui/theme}, and
+  \code{ColorRef} in \code{app\_shell/color.hh}. \\
+Duplicated utilities &
+  \code{log.hh} (\code{VCE\_*} vs \code{VFE\_*}); three copies of
+  memory-type and shader-module helpers; two shader CMake modules
+  (\code{VceShaders}, \code{VfeShaders}); stb vendored twice; hard-coded
+  \code{C:/VulkanSDK/...} fallbacks. \\
+Hard-coded cross-repo paths &
+  \code{core/CMakeLists.txt:12,18,270-273};
+  \code{app\_shell/CMakeLists.txt:52-64}. \\
+Manito drags in more than it uses &
+  Manito needs the shape emitter, a headless surface, readback and the shader
+  set. It passes \code{nullptr} for the font, yet links the font engine,
+  FreeType, msdfgen, \code{img\_decode\_kit} and the Vulkan loader through
+  \code{vk\_canvas\_engine}. \\
+Local submodule origin &
+  The font engine's local \code{origin} is a local path, not the GitHub URL in
+  \code{.gitmodules}. \\
+2026-12-19 & 1.5b & Three text paths. Per-frame curve text erased (\code{Font::emitString/emitGlyph}, \code{Canvas::useFont}); names made honest (\code{useTextAtlas}, \code{uploadTextAtlas}, \code{textAtlas}, \code{quadAtlasRect}) with deprecated inline aliases; Exact path in Canvas (\code{useExactText}, \code{textTransformed}) over \code{vfe::OutlineCache}, kerning via \code{OutlineCache::kernEm}; \code{Renderer::draw()} bakes pending raster misses itself (\code{TextFont::hasPendingBakes}/\code{bakePending}); tests 36 to 38 (\code{text_paths_test}, \code{text_api_test}) plus auto-bake and kerning checks. See \code{CHANGELOG.tex}. \\
+\bottomrule
+\end{longtable}
+
+%--------------------------------------------------------------------
+\section{Target architecture}\label{sec:target}
+%--------------------------------------------------------------------
+Dependencies point downward only.
+
+\begin{longtable}{p{3.6cm}p{3.2cm}p{7.7cm}}
+\toprule
+\textbf{Library} & \textbf{Kind} & \textbf{Responsibility} \\
+\midrule
+\endhead
+\code{vce\_color} & CPU & \code{Color}, conversions, output colour-space
+  policy, premultiply helpers. One palette source. \\
+\code{vce\_paint} & CPU & \code{Paint} (solid, linear/radial gradient),
+  \code{Stroke} (width, cap, join), fill rule. Depends on colour. \\
+\code{vce\_geom} & CPU & \code{Rect}, vectors, transforms. \\
+\code{font\_core} & CPU & Outlines, metrics, GPOS kerning, shaping, OpenType
+  MATH, the (font, glyph) outline cache. FreeType and HarfBuzz only. \\
+\code{font\_gpu} & Vulkan & Curve upload and text shaders; depends on
+  \code{font\_core}. \\
+\code{vk\_canvas\_draw} & CPU & Shape emitter producing record streams.
+  Shapes, images, clip, rotation. No text. \\
+\code{vk\_canvas\_gpu} & Vulkan & Renderer, overlay, rasterizer and composite
+  shaders, output encoding. \\
+\code{vk\_canvas\_text} & CPU + GPU & Text and math glyphs on the canvas;
+  depends on canvas and the font libraries. \\
+\code{vk\_canvas\_ui} & CPU & Widget toolkit; depends on draw and text. \\
+\code{app\_shell}, \code{platform/*} & hosts & Windowing and input hosts. \\
+\bottomrule
+\end{longtable}
+
+Decisions:
+\begin{enumerate}[nosep]
+  \item The font engine leaves vk\_canvas. It becomes a sibling submodule at
+        the top level (for example \code{framework/vulkan\_font\_engine}) and
+        vk\_canvas receives its path through one CMake variable. One copy per
+        checkout.
+  \item The font engine is split into \code{font\_core} (no Vulkan) and
+        \code{font\_gpu}.
+  \item Text leaves \code{Canvas}. The canvas keeps shapes only.
+  \item The canvas rasterizer and compositor shaders belong to vk\_canvas, so
+        they move there; the font engine keeps only its text shaders.
+  \item High-quality text is exact Bezier outlines with a cache, filled by the
+        canvas; MSDF stays optional and out of the high-quality path.
+\end{enumerate}
+
+%--------------------------------------------------------------------
+\section{Phases}\label{sec:phases}
+%--------------------------------------------------------------------
+Each phase must leave everything building and tested.
+
+\begin{longtable}{p{0.9cm}p{4.4cm}p{6.8cm}p{1.9cm}}
+\toprule
+\textbf{\#} & \textbf{Goal} & \textbf{Exit criteria} & \textbf{Risk} \\
+\midrule
+\endhead
+0 & Baseline &
+  \code{ctest} in vk\_canvas, the Manito CTest suite (15 tests) and
+  \code{tests/m3/compare\_fibonacci.py} recorded green; GPU test skips (exit 77)
+  noted; Fibonacci frames saved for later pixel diffs. & none \\
+1 & Canvas-owned shaders and seams &
+  \code{composite\_*}, \code{tiling}, \code{coverage}, \code{output\_encode}
+  live in vk\_canvas; push-constant layout checked within one repo;
+  \code{AssetReader} and the surface seam owned by vk\_canvas; one
+  \code{VceShaders.cmake}; no hard-coded SDK paths. & low \\
+2 & Colour, paint, geometry &
+  \code{vce\_color}, \code{vce\_paint}, \code{vce\_geom} exist with CPU tests;
+  canvas shape calls take \code{Paint} and \code{Stroke} (adapters keep the old
+  \code{Color} signatures during migration); palettes unified; record layouts
+  unchanged and \code{static\_assert}ed in one header. & low--medium \\
+3 & Split the font engine &
+  \code{font\_core} has no Vulkan dependency; \code{font\_gpu} depends on it;
+  FreeType/msdfgen linked only where used; glyph-outline cache with a test;
+  duplicate \code{log.hh} removed. & medium \\
+4 & Text out of Canvas &
+  Text, \code{mathGlyph}, \code{button}, \code{text\_util}, \code{text\_cover},
+  \code{responsive\_text} live in \code{vk\_canvas\_text}
+  (\code{renderer\_text*.cc}, the atlas quad pipeline, stays in gpu until the
+  phase 6 pass seam; see the log); tone/HDR image state extracted; shape frames
+  bit-identical. & high \\
+5 & Detach the font engine &
+  Nested submodule removed from vk\_canvas; engine is a top-level sibling;
+  \code{FONT\_ENGINE\_DIR} hard-codes gone; all consumer CMake uses one
+  variable set (\code{FONT\_ENGINE\_DIR}; \code{VCE\_WITH\_TEXT=OFF} builds shapes only); local submodule \code{origin} fixed to the GitHub URL. \textbf{Done 2026-12-19, see the log.} & medium \\
+6 & Tidy &
+  Vulkan out of public headers (Renderer Pimpl, \code{platform.hh}); capture
+  independent of the Wayland backend; a pass seam in \code{Renderer} so the
+  atlas quad pipeline (\code{renderer\_text*.cc}) can move into
+  \code{vk\_canvas\_text}; files above 800 lines split;
+  \code{wip/} deleted or documented; stb and helper duplicates removed;
+  \code{vk\_canvas\_core} umbrella retired.
+  \textbf{Done 2026-12-19, see the log.} Per item: (1) pass seam and text
+  pipeline move: done; (2) demos without font: done (text removed from the
+  Android and Windows demos); (3) Vulkan out of public headers: done
+  (\code{renderer\_vk.hh}); (4) capture without Wayland: done; (5) files above
+  800 lines: partly (\code{wayland\_display.cc} split; \code{android\_host.cc}, 815
+  lines, skipped: Android-only, cannot be built here); (6) duplicates: done;
+  (7) \code{wip/}: done; (8) \code{vk\_canvas\_core}: deprecated alias, removal
+  next release; (9) \code{compile\_commands.json}: done. & medium \\
+7 & Manito adopts it &
+  Manito links only the shape and GPU targets plus \code{font\_core};
+  \code{tex/text.cc} becomes a thin adapter; \code{default\_font\_path()}
+  rejects monospaced and non-Latin fc-match results and falls back to a known
+  proportional font; \code{MANITO\_FONT} documented; \code{Text()} uses the
+  glyph cache; analytic-coverage glyph fill evaluated against the
+  $4\times4$ grid with a measurement. & medium \\
+\bottomrule
+\end{longtable}
+
+Quick win, independent of the phases: set \code{MANITO\_FONT} to a proportional
+font (for example Liberation Serif) to confirm the title spacing before any
+refactor work starts.
+
+%--------------------------------------------------------------------
+\section{Verification}
+%--------------------------------------------------------------------
+\begin{itemize}[nosep]
+  \item \code{ctest} in vk\_canvas (CPU tests; GPU tests skip with exit 77) and
+        the Manito CTest suite after every phase.
+  \item \code{tests/m3/compare\_fibonacci.py} and a pixel diff of the Fibonacci
+        frames against the phase-0 baseline; shape output must be bit-identical
+        through phases 1--3.
+  \item New CPU-only \code{assert()} tests: \code{vce\_color}, \code{vce\_paint},
+        and \code{font\_core} (proportional kerning, monospaced-font rejection,
+        cache hits).
+  \item \code{tools/check\_deps.py} \code{ALLOWED\_LAYERS} updated to the graph
+        in section~\ref{sec:target}, so the layering is enforced.
+  \item Size and performance probes where a phase changes cost (glyph fill,
+        cache), recorded as measurements.
+\end{itemize}
+
+%--------------------------------------------------------------------
+\section{Open questions and unverified claims}
+%--------------------------------------------------------------------
+These come from reading CMake files, headers and greps only; nothing was built.
+\begin{itemize}[nosep]
+  \item Is \code{msdf.cc} Vulkan-free, and what is the role of
+        \code{glyph\_baker}?
+  \item Does the canvas duplicate or bypass the engine's
+        \code{MsdfTextRenderer} and \code{CurveRasterizer}? Only \code{wip/}
+        appears to use them.
+  \item Which platform backends (Win32, Android) can be built and tested on this
+        machine?
+  \item Which other projects consume vk\_canvas and would need the CMake
+        variable migration?
+  \item Can the engine's \code{glyph\_area} and \code{coverage} shaders replace
+        the $4\times4$ glyph fill, and at what cost?
+\end{itemize}
+
+%--------------------------------------------------------------------
+\section{Phase log}\label{sec:log}
+%--------------------------------------------------------------------
+\begin{longtable}{p{2.2cm}p{1.2cm}p{11.1cm}}
+\toprule
+\textbf{Date} & \textbf{Phase} & \textbf{Notes} \\
+\midrule
+\endhead
+2026-12-10 & -- & Audit done; roadmap written. No code changed. \\
+2026-12-19 & 0 & Done. Baseline recorded: 27/27 tests, Manito 15/15, Fibonacci frames in \code{/tmp/minervarr-upgrade/baseline/fib}. \\
+2026-12-19 & 1 & Canvas-owned shaders and seams: composite, tiling and coverage moved into vk\_canvas \code{shaders\_src/}; own \code{AssetReader}; one shader CMake module without SDK paths. See \code{CHANGELOG.tex}. \\
+2026-12-19 & 2 & Colour, paint, geometry: new CPU-only \code{vce\_geom}, \code{vce\_color}, \code{vce\_paint} (\code{core/geom}, \code{core/color}, \code{core/paint}); one palette (\code{palette::}, with \code{col::}, \code{ui::Colors} and \code{ColorRef} as adapters); \code{OutputEncode} moved into \code{vce\_color}; \code{Paint}/\code{Stroke} overloads on \code{Canvas}; record layouts \code{static\_assert}ed in \code{core/draw/record\_layout.hh}; \code{check\_deps.py} knows the new layers; tests 27 to 29 (\code{color\_test}, \code{paint\_test}); audit ok, GPU probes unchanged. Tone/HDR state left on \code{Canvas}. \\
+2026-12-19 & 3 & Font engine split and text cut: \code{font\_core} (CPU, no Vulkan) and \code{font\_gpu} (Vulkan) with \code{vk\_font\_core} kept as a deprecated INTERFACE alias; \code{CurveRasterizer}, \code{MsdfTextRenderer} and the stroke glyphs erased (history before the landing commit; \code{glyphs.*} reduced to \code{curve\_prims.*}); no-font Canvas asserts in Debug; new \code{OutlineCache} with \code{outline\_cache\_test}; engine Android demo retired. Audit ok, 36 CTest entries (29 plus 7 engine tests, which skip without \code{VFE\_TEST\_FONTS\_DIR}); the 7 engine tests also run green by hand. Not done: duplicate \code{log.hh}, canvas text routing (later phase). \\
+2026-12-19 & 4 & Text out of Canvas. New \code{vk\_canvas\_text} (\code{core/text/}; links draw, gpu, \code{font\_core}, \code{font\_gpu}) with \code{TextCanvas} (holds a \code{Canvas\&}; \code{TextCanvas::of(canvas)} is the one per Canvas, kept in the opaque \code{Canvas::attachment()} slot), \code{text\_util}, \code{text\_cover}, \code{responsive\_text}, \code{font\_assets} and the migration header \code{text\_compat.hh} (\code{textOf(canvas)}). Canvas keeps shapes, images, clip and rotation, includes no font header and links no font target; it owns its type-2 rounded-box emitter (was borrowed from the font engine's \code{curve\_prims.hh}); tone/HDR floats are \code{struct ImageTone}. \code{check\_deps.py}: text may include draw and gpu, draw/gpu may not include text, geom..draw may not include a font-engine header, draw links only base and paint, ui links text. ui links \code{vk\_canvas\_text}. \textbf{Deviation:} \code{renderer\_text*.cc} (the atlas quad pipeline and \code{Renderer::uploadTextAtlas}) stays in \code{vk\_canvas\_gpu}: \code{Renderer::draw()} records it inside the frame's render pass and the sRGB second pass, and a static archive cannot close the gpu to text to gpu cycle; moving it needs a pass seam in \code{Renderer}, now a phase 6 item. Shape frames unchanged (\code{shape\_outline\_probe}, \code{gpu\_smoke\_test}, \code{text\_edge\_probe} pass); 39 tests, audit ok, size budgets unchanged (\code{size\_canvas\_rect} without section GC 973{,}480 to 35{,}120 B, with GC 18{,}720 B both ways). See \code{CHANGELOG.tex} for the migration table. \\
+2026-12-19 & 5 & Font engine detached. \code{first\_party/vulkan\_font\_engine} removed (\code{git submodule deinit}, \code{git rm}, \code{.gitmodules} deleted; \code{.git/modules} left intact). The engine is the top-level sibling \code{pureFrameworkLibs/vulkan\_font\_engine}, cloned from the nested checkout so the unpushed commits survive (HEAD \code{c7e514a}, equal to the nested HEAD), \code{origin} set to \code{https://github.com/minervarr/vulkan\_font\_engine}, FreeType and msdfgen initialised. One variable, \code{FONT\_ENGINE\_DIR} (\code{cmake/VceFontEngine.cmake}, default the sibling), used by core, dev, app\_shell, the tests, \code{tools/audit.sh}, \code{tools/size\_report.sh} and \code{tools/check\_deps.py}; no \code{first\_party/vulkan\_font\_engine} path remains. New \code{VCE\_WITH\_TEXT} (default ON): OFF configures, builds and tests shapes only with no engine on disk (\code{vk\_canvas\_gpu} takes \code{renderer\_text\_stub.cc} under \code{VCE\_NO\_TEXT}); ON without the engine stops with a \code{FATAL\_ERROR} naming the variable and the clone URL. Audit ok, 39/39. See \code{CHANGELOG.tex} for consumer migration. \\
+2026-12-19 & 6 & Tidy. (1) New pass seam: \code{vce::vk::RenderPassHook} in \code{core/gpu/renderer\_vk.hh}, called by \code{Renderer::draw()} inside the UI pass and the sRGB second pass; \code{renderer\_text*.cc} moved to \code{core/text/text\_atlas\_*.cc} (\code{vce::TextAtlasPass}); \code{vce::uploadTextAtlas(renderer, font)}; \code{vk\_canvas\_gpu} includes no font header and links no font target (\code{check\_deps.py} enforces it); \code{VCE\_NO\_TEXT} and the stub are gone. (2) Android and Windows demos draw no text instead of asserting; no Linux demo drew text. (3) \code{renderer.hh} and \code{platform.hh} are Vulkan-free (opaque \code{VceInstance}/\code{VceSurface}, \code{SurfaceExtent}, \code{GpuType}); raw handles in \code{renderer\_vk.hh}. (4) \code{vk\_canvas\_capture} links only the engine, new \code{capture\_smoke\_test}. (5) Over 800 lines: \code{wayland\_display.cc} (972) split into \code{wayland\_input.cc}; \code{android\_host.cc} (815) left. (6) \code{stb\_image\_write.h} moved beside \code{stb\_image.h}; \code{core/base/log.hh} became \code{vce\_log.hh} (the engine keeps \code{log.hh}); one \code{vk\_util.hh} for memory-type and shader-module helpers. (7) \code{wip/}: five prototypes deleted, \code{archive} kept and documented. (8) \code{vk\_canvas\_core} is a deprecated INTERFACE alias with a CMake deprecation message; replacements in \code{CHANGELOG.tex}. (9) \code{platform/android/compile\_commands.json} untracked and ignored. Audit ok, 40 tests (new: \code{capture\_smoke\_test}); shapes-only configure builds and passes 20/20; \code{size\_gpu\_renderer} 72{,}744 to 48{,}072 B, budget back to 55{,}000. Font engine untouched. \\
+\bottomrule
+\end{longtable}
+
+\end{document}

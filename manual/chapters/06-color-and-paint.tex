@@ -1,0 +1,52 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Color and Paint}\label{ch:color}
+The refactor followed one sentence of the author's: the canvas is the canvas, and the brush, the color, and the font are other things. This chapter covers the first two. Geometry, color, and paint are three CPU-only libraries below the base, and they have no dependencies except each other. A consumer that wants only color math can link \cd{vce_color} and nothing else.
+
+\section{Three Value Libraries}
+\begin{description}
+  \item[\cd{vce_geom}] holds \cd{Vec2}, \cd{Rect}, and \cd{Transform2D}, with composition and inverse. It depends on the C++ standard library only.
+  \item[\cd{vce_color}] holds \cd{Color}, the transfer functions between sRGB and linear light, premultiplication, 8-bit and BGR packing, the output color-space policy \cd{OutputEncode}, and the one palette. It also depends on the standard library only.
+  \item[\cd{vce_paint}] holds \cd{Paint}, \cd{Stroke}, and \cd{FillRule}, and depends on color and geometry.
+\end{description}
+The header \cd{types.hh} of the base is now an adapter: it re-exports \cd{Color} and \cd{Rect} from the value libraries, so a consumer that includes it is unaffected. The record layouts that the canvas emits did not change. They are pinned by compile-time assertions in \cd{core/draw/record_layout.hh}, the one header from which the emitters and the renderer take their constants: 20 floats per curve record, and 14 floats per shape vertex.
+
+\section{One Palette}
+Before the refactor the project had three palettes: the \cd{col::} constants in the canvas header, the defaults of the toolkit theme, and the \cd{ColorRef} constants of the shell. There is now one. The stock colors are the namespace \cd{palette::} in \cd{vce_color.hh}, with names such as \cd{bg}, \cd{panel}, \cd{text}, \cd{dim}, \cd{accent}, \cd{track}, and \cd{thumb}, and a nested \cd{palette::light} for the light theme. The other three are adapters of it.
+\begin{itemize}
+  \item \cd{col::} is a namespace alias of \cd{palette::}, with the same names and the same values.
+  \item The defaults of \cd{ui::Colors} and the light theme are built from the palette.
+  \item The shell's \cd{ColorRef}, which is a Win32-style packed value, is converted with \cd{toColorRef} and \cd{fromColorRef} in \cd{app_shell/color.hh}; the shell has no colors of its own.
+\end{itemize}
+A new color therefore has exactly one place to be defined. An application that needs its own brand colors defines its own constants and passes them in; it does not edit the palette.
+
+\section{Color Spaces and Output}
+Colors are authored as straight-alpha sRGB. The helpers \cd{toLinear} and \cd{toSrgb} convert between sRGB and linear light, using the single-channel transfer functions that do not clamp, so values outside zero to one round-trip for high dynamic range data. The enumeration \cd{OutputEncode} describes what the swapchain wants: \cd{Srgb}, which leaves the authored value for the shader to encode and dither; \cd{LinearScRgb}, which linearizes authored colors; and \cd{PQ}, which tone-maps and then applies the ST~2084 transfer function in the shader. Its values mirror a specialization constant of the shader \cd{output_encode.slang} and must not be renumbered. The enumeration moved into \cd{vce_color.hh} from the output-target header, and the gpu header includes it, so its name and values are unchanged for consumers. The function \cd{authoredToOutput} gives the value that the shader must output for a given encoding.
+
+\section{Paint and Stroke}
+A \cd{Paint} is a value of one of three kinds: a solid color, a linear gradient, or a radial gradient. A gradient has up to eight stops \cd{GradientStop{offset, color}} given in non-decreasing order, and it is evaluated on straight-alpha authored colors by component-wise interpolation, which is what the GPU does with per-vertex colors. Before the first stop and after the last the end colors are held. The constructors are \cd{Paint::solid}, \cd{Paint::linear}, and \cd{Paint::radial}, and \cd{colorAt} evaluates a paint at a point.
+
+A \cd{Stroke} carries a width, a line cap, a line join, and a miter limit. Its defaults are round caps and round joins, because that is what the capsule strokes of the engine rendered before the type existed; \cd{Stroke{}} reproduces the historical output exactly. \cd{FillRule} selects non-zero or even-odd filling.
+
+\begin{small}
+\begin{verbatim}
+Paint p = Paint::linear({0, 0}, {0, 200},
+    {{0.0f, palette::accent}, {1.0f, palette::panel}});
+canvas.rect(16, 16, 320, 200, p, /*radius=*/12);
+canvas.rectOutline(16, 16, 320, 200, Paint::solid(palette::text),
+                   Stroke{2.0f}, 12);
+\end{verbatim}
+\end{small}
+
+\section{What the Canvas Honors}
+The canvas has new overloads that take a paint and a stroke: \cd{rect}, \cd{rectOutline}, \cd{triangle}, \cd{fillPolygons}, \cd{segment}, and \cd{polyline}. The overloads that take a plain \cd{Color} stay as adapters, and their output is byte-identical. Because the record layouts did not change, a paint is mapped onto what the renderer can already draw, and three limits follow.
+\begin{itemize}
+  \item A gradient on \cd{rect} is sampled at the four corners. Every other shape takes the paint at its center.
+  \item Only \cd{Stroke::width} is honored. Caps and joins always render round, which is the default, so a stroke with another cap or join is accepted but drawn round.
+  \item The tone and high dynamic range state of images is not a paint. It stays on the canvas as one structure, \cd{ImageTone}, with exposure, mode, white point, clip warning, white level in nits, and headroom.
+\end{itemize}
+
+\section{Color Policy}
+Everything draws with a full four-channel color, and a gray look is a policy of the application: it passes colors whose channels are equal. The engine has no grayscale mode, because writing equal channels saves nothing when the swapchain is four-channel anyway, and narrowing the interface would break consumers that use color. The choice was evaluated against a grayscale-by-construction pipeline of another project and rejected.
+
+\section{Tests}
+The test \cd{color_test} covers the transfer functions, premultiplication, packing, and the output policy, and \cd{paint_test} covers geometry, solid and gradient evaluation, and the stroke defaults. Both are CPU-only, and together they raised the unit test count from 27 to 29 when the libraries landed.

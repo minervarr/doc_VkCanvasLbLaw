@@ -1,0 +1,62 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Introduction}
+Vk\_Canvas is a framework that lets an application be written once and run as a real program on Windows, on Linux with Wayland, and on Android. Its second aim is to be small, clear, and tested enough that a new engineer, or an AI assistant, can audit it from zero. The graphics layer is built on the Vulkan API \parencite{khronos2018vulkan}, and text can be drawn with several techniques; this framework keeps per-size exact-coverage atlases and exact outlines (signed distance fields were tried and retired).
+
+This edition describes the framework after the refactor that was finished and pushed on 2026-12-19. That refactor changed the shape of the project more than any earlier change. The canvas now draws shapes and nothing else, text is a library of its own, the font engine is a separate repository that the framework does not contain, and colors, geometry, and paint are three small libraries below the base. Where an older edition of this manual said otherwise, this edition replaces it. Chapter~\ref{ch:migration} lists what changed for a consumer.
+
+\section{Mission}
+The framework is not the product. Its consumers are applications, and every interface decision favors the next consumer rather than the current demonstration. The sources of truth, in order, are the code and the CMake files, the changelog, the documents under \cd{docs/}, and the file \cd{CLAUDE.md}; this manual follows them in that order.
+
+The framework is built from three families of parts, with dependencies running in one direction only.
+\begin{enumerate}
+  \item \cd{core/} describes how a program looks: values for geometry, color, and paint; the base types, input, and layout; the shape canvas; the text library; and the Vulkan renderer.
+  \item \cd{ui/} describes how a screen is composed: theme tokens, the type hierarchy, widgets, focus, and per-frame state. An application does not need it to use the engine, and it never includes Vulkan or a platform SDK.
+  \item \cd{app_shell/} describes how a program runs: the window, the event loop, platform hosts, paths, orientation, and the rule that a frame is drawn only on demand. It has its own manual.
+\end{enumerate}
+The font engine \cd{vulkan_font_engine} is a sibling repository. It is not part of this tree, and a consumer that never draws text never needs it.
+
+\section{Quality Goals}
+The project states six quality goals. Each one is a property that can be checked, not an aspiration.
+\begin{enumerate}
+  \item The tree is auditable from zero: a feature can be traced from the documents to a module, its public contract, its test, and its owner.
+  \item Development is test driven. Pure logic has tests that run on the CPU only, GPU paths have headless probes, and every bug fix starts with a failing test.
+  \item Performance is remarkable and measured. No claim is made without a baseline, and steady-state drawing does not allocate in each frame.
+  \item Stability is built in. Owned Vulkan objects have explicit ownership, checked results, and teardown that is clean under validation, and the recovery paths are tested.
+  \item Applications pay only for what they use. An unused subsystem must not add to a binary, to startup time, to memory, or to build time, and an idle window must not cost any GPU time at all.
+  \item Each fact has one canonical place. Comments in code state invariants and contracts, and the rationale lives in the decision records.
+\end{enumerate}
+
+\section{Principles}
+Nine principles guide the design; the first five came from the refactor roadmap and the rest were already in force.
+\begin{itemize}
+  \item No all-in-one library: every subsystem is its own CMake target, and an application links only the targets it calls.
+  \item Dependencies point downward only. A lower layer never includes a higher one, and a script enforces it.
+  \item Generic goes down and specific stays up, so the shell never learns the words track, album, or playlist.
+  \item Keep \cd{core/} portable. Platform needs pass through one header, \cd{core/gpu/platform.hh}.
+  \item Prefer a small explicit interface to a clever abstraction, because a boundary that cannot be tested is not a boundary.
+  \item Keep the fast path fast and the fallback obvious, and never truncate geometry silently: grow the buffer or fail loudly.
+  \item Make every failure observable through checked results, validation layers in debug builds, and recovery paths that report instead of crashing.
+  \item Measure, do not claim, and write the failing test first.
+  \item Move unported code to \cd{wip/} and never leave it in a compiled directory.
+\end{itemize}
+
+\section{Non-Goals}
+The project does not aim to provide a runtime user interface language in the style of QML. It does not generate source code that forks or rewrites the internals of the framework for each application. It does not rewrite the public interface for style before boundaries and tests are in place. It does not bundle a font engine. Finally, it does not preserve every historical behavior when that behavior blocks a clean boundary: a compatibility shim may last for one release and is then removed on purpose.
+
+\section{How to Read This Manual}
+Readers who only want to use the framework can read Chapter~\ref{ch:consuming} and Chapter~\ref{ch:textpaths}, which are written to be followed without reading the rest. Readers who audit the framework should read the architecture, the testing chapter, and the decision records. Readers who migrate an old application should go to Chapter~\ref{ch:migration} first. Table~\ref{tab:glossary} defines the terms that recur throughout the manual.
+
+\begin{apatable}{Terms Used Throughout the Manual}{tab:glossary}
+  \begin{tabular}{@{}lL{4.6in}@{}}
+    \toprule
+    \stubhead{Term} & Meaning \\
+    \midrule
+    Target & A CMake library or executable, such as \cd{vk_canvas_gpu}. \\
+    Seam & A small interface that one layer defines and another implements, such as the surface provider or the render-pass hook. \\
+    Shape path & The route that turns rectangles, segments, and triangles into quads whose fragment shader evaluates an exact distance. \\
+    Curve path & The route that emits curve records for the compute rasterizer. \\
+    Sharp, Exact & The two text paths of Chapter~\ref{ch:textpaths}. \\
+    On demand & A frame is drawn only after something asked for one. \\
+    \bottomrule
+  \end{tabular}
+\end{apatable}

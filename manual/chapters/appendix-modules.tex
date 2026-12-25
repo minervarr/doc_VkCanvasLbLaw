@@ -1,0 +1,30 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\section{Module Index}\label{app:modules}
+Table~\ref{tab:ui} lists the modules of the toolkit with the test that covers each one. Paths are relative to \cd{ui/}. A row that says \enquote{None yet} marks a drawing path that has no automated test.
+
+\stepcounter{LT@tables}\begin{apalongtable}{@{}L{1.1in}L{1.8in}L{1.3in}@{}}{Toolkit Modules and Their Tests}{tab:ui}
+  \toprule
+  \stubhead{Module} & Files & Tests \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  Widget contract & \cd{widgets.hh} & All widget tests \\
+  Context and state & \cd{context.*}, \cd{state.*}, \cd{id.hh} & \cd{context_widgets_test}, \cd{context_demo_test} \\
+  Type roles and theme & \cd{theme/theme.hh}, \cd{type.hh} & \cd{theme_test}, \cd{ui_state_test} \\
+  Context widgets & \cd{widgets_context.hh}, \cd{ctx_*.cc} & \cd{context_widgets_test} \\
+  Text field & \cd{widgets_text_field.cc} & \cd{ui_state_test} \\
+  Toggle & \cd{widgets_toggle.cc} & \cd{widget_geometry_test} \\
+  Radio & \cd{widgets_radio.cc} & None yet \\
+  Stepper & \cd{widgets_stepper.cc} & \cd{widget_geometry_test} \\
+  Slider & \cd{widgets_slider.cc} & \cd{widget_geometry_test} \\
+  Segmented control & \cd{widgets_segmented.cc} & \cd{widget_geometry_test} \\
+  Dropdown & \cd{widgets_dropdown.cc} & None yet \\
+  Scroll list & \cd{widgets_scroll_list.cc} & \cd{widget_geometry_test} \\
+  Table & \cd{widgets_table.cc} & \cd{widget_geometry_test} \\
+  Button and group header & \cd{widgets_button.cc}, \cd{widgets_group_header.cc} & None yet \\
+  Text area & \cd{textarea.*} & None yet \\
+  Plot view & \cd{plotview.*} & None yet \\
+  Pager & \cd{pager.*}, \cd{pager_draw.cc} & \cd{pager_test} \\
+  Demonstration & \cd{demo/settings_screen.*} & \cd{context_demo_test} \\
+\end{apalongtable}

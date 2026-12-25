@@ -1,0 +1,38 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Rendering}\label{ch:rendering}
+This chapter explains how the engine turns drawing calls into pixels and which design choices keep that path small and fast. It builds on the frame flow described in the chapter on architecture. Text, which used to be part of this chapter, has its own chapters now (Chapter~\ref{ch:textpaths}).
+
+\section{Two Ways to Draw a Primitive}
+The canvas can emit each primitive in one of two forms. By default it emits curve records of 20 floats each, which a compute rasterizer tiles and fills. When the shape path is enabled with \cd{useShapes}, the rectangle, rectangle outline, segment, polyline, and triangle calls become quads instead, with 14 floats per vertex, and a fragment shader evaluates the exact analytic signed distance of the shape and turns the distance into coverage. Coverage is normalized by the screen-space derivative of the distance, so the antialiased edge is one screen pixel wide even under magnification.
+
+The shape path is deliberately not an atlas. A rounded box is a closed-form distance function of about 10 instructions, which is cheaper than a texture fetch and exact for every radius and size. An atlas could not represent that continuous parameter space without either many cells or blurry stretching. The rule for extending the pipeline is simple: a formula with parameters becomes a new shape kind in the fragment shader, and a fixed picture is baked into an atlas or loaded as an image.
+
+The curve path remains available because the shape path supports only axis-aligned shapes. A rotated interface, and anything that needs winding-rule filling, goes through the compute rasterizer. Winding fill is also what the polygon call uses: \cd{fillPolygons} fills several contours with the non-zero rule, so holes and concave shapes work, with geometric clipping. Each call gets a draw-group number in slot 18 of its records, and the coverage shader composites groups in draw order, so translucent fills stack and one polyline never blends twice at its joints. A rectangle outline is stroked inside the rectangle, so a border follows rounded corners. A sharp box caps the antialiasing band at one pixel, because the derivative of a corner overestimates the kink and extra width would blur a one-pixel staircase.
+
+A host may also route shapes above the winding overlay with \cd{useFrontShapes}, which keeps SDF primitives on top of a polygon map; \cd{clear()} never goes to that layer.
+
+\section{Growing Buffers}
+The vertex buffers for text and shapes start small and double, in whole quads, until a frame fits. They are resized only after the fence of the frame slot has been waited on, so the old buffer is not in flight, and they never shrink. This policy replaced a fixed limit that silently dropped geometry: a bitmap interface that emitted one rectangle for each run of pixels lost its later letters and its transport bar. If an allocation really fails, the capacity is rounded down to a whole quad, so the result is a missing shape and never half of one. The winding path has a matching limit: the capacity of each tile-row cell was raised from 256 to 1,024 during the refactor, in the host code, in both compute shaders, and in the coverage test.
+
+Texture creation submits its upload with a fence instead of waiting for the queue to go idle. Destroying a texture only unlinks the handle, and the actual destruction happens when every command buffer that could bind it has finished.
+
+\section{Frames in Flight}
+The renderer runs two frames in flight, with separate fences, semaphores, and copies of each dynamic buffer, so the CPU can build one frame while the GPU executes the previous one. The compute rasterizer is the exception: its curve, tile, and row buffers are single, so a frame that uploads curves is serialized against the other slot automatically. A host that uses only the shape path gets full overlap. The overlay skips the compute pass entirely when the curve records are byte-identical to the previous frame, so a static polygon map costs only the composite. Chapter~\ref{ch:performance} measured whether double-buffering the overlay would pay, and it would not.
+
+\section{Device, Present Mode, and Output}
+Device selection requires the swapchain extension and a graphics queue family that can present to the surface. It prefers a device that is not a software implementation and otherwise keeps the order of enumeration. It does not rank by device type, because on a hybrid laptop that would move the application to the discrete GPU and its battery cost without the user's consent. The chosen device and queue family are logged once and exposed through the renderer, which also says whether the device is a software one, so an application can tell a real GPU from a software driver instead of discovering it as a slow interface.
+
+The default present policy is now \cd{Vsync}, the first-in first-out mode, on every platform. The earlier default, mailbox, is the explicit \cd{Latency} policy and does not throttle to the display; Chapter~\ref{ch:ondemand} explains why the default changed and what it saved. The image count is clamped to the limits of the surface with a floor of two. The surface transform is requested as identity, which hands rotation to the compositor, and the engine does not thread a rotation matrix through its drawing calls.
+
+\section{Images and Camera Frames}
+Image files are read through the asset reader, decoded and scaled by the image decoding kit, and uploaded as textures in one call. A texture that is never drawn smaller than its decoded size can skip its mip chain, which saves about a third of its memory. On Android, external buffers from a camera or a decoder are imported and cached by buffer pointer in a least-recently-used list bounded to 32 entries. The bound was chosen after a decoder was measured handing out 10 distinct buffers in one second, which had exhausted an older pool of 10 descriptors and produced a black screen at a healthy frame rate.
+
+\section{Shaders}
+Every shader that the renderer loads lives in the framework's \cd{shaders_src/}: 13 files in all. They are the vertex and fragment pairs of the overlay, the image layer, the shapes, and the composite pass, the two compute shaders for tiling and coverage, and the shared include \cd{output_encode.slang}. The font engine owns only its text shaders. This was not always so: the composite, tiling, and coverage shaders sat in the font engine and the composite shader included a header of the framework, a reverse include that the refactor removed, so the push-constant layout is now compared between files of one repository.
+
+Shaders are written in Slang and compiled to SPIR-V through GLSL with \cd{-emit-spirv-via-glsl -profile glsl_450}, because direct emission produces SPIR-V 1.5, which a Vulkan 1.1 device rejects \parencite{khronos2018spirv}. Compute shaders need the extra argument \cd{-stage compute}. A consumer that wants atlas text must add the two text shaders of the font engine to its own compile list, and the same consumer chooses the \cd{slangc} path through \cd{VCE_SLANGC}.
+
+The coverage shader uses an ordered compositing scheme with adaptive 4-by-4 antialiasing on edge pixels, controlled by an edge-grid push constant of seven words that the host sets through \cd{Renderer::setFillGrid}.
+
+\section{Color Policy}
+Everything draws with a full four-channel color, and a gray look is a policy of the application. The reasoning is in Chapter~\ref{ch:color}.

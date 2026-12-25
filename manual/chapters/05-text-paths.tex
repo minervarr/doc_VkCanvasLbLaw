@@ -1,0 +1,99 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Choosing a Text Path}\label{ch:textpaths}
+This chapter is written for two kinds of reader: a person who is deciding how to draw some text, and an AI assistant that has been asked to add text to an application and must not guess. It is deliberately repetitive in its rules. If you do not know which path to use, use Sharp.
+
+Text is not part of the canvas. It is the library \cd{vk_canvas_text}, which sits above the draw and gpu targets and talks to the sibling font engine, whose libraries render glyphs with FreeType and, for shaping and metrics, rely on OpenType tables \parencite{freetype2024,microsoft2024opentype}. An application obtains the text interface of a canvas with \cd{TextCanvas::of(canvas)}, which creates one text state per canvas on first use. The canvas itself has no text method.
+
+\section{The Two Paths}
+Text has exactly two paths. Three were fixed by the author's decision on 2026-12-19, after the per-frame curve text path and the hand-drawn stroke glyphs were erased; the signed-distance-field path was retired on 2026-12-23 (its approximate edges did not meet the fidelity goal; the code is in the git tag \cd{mtsdf-final}). Pick by what the text does, never by taste; Table~\ref{tab:textpaths} names the font object and the call of each path.
+
+\begin{apatable}{The Two Text Paths}{tab:textpaths}
+  \begin{tabular}{@{}L{0.85in}L{1.2in}L{1.6in}L{1.7in}@{}}
+    \toprule
+    \stubhead{Path} & Font object & Call on the text canvas & Use it when \\
+    \midrule
+    Sharp (default) & \cd{RasterFont}, one bake per size & \cd{useTextAtlas(&raster, &quads)} & Live interface text that is static: labels, lists, editors. \\
+    Exact & \cd{vfe::OutlineCache} & \cd{useExactText(&cache, face)} & Text that rotates or scales continuously, and offline export: render a frame at any size and rotation (heavy: see below; a GPU exact-curve path is planned in the font engine, phase F3). \\
+    \bottomrule
+  \end{tabular}
+\end{apatable}
+
+\subsection{Sharp: the Default for Live Interfaces}
+Sharp draws each glyph from a bitmap that was rasterized once for the exact pixel size. The renderer then draws one textured quad per glyph per frame. Because the bitmap is made for that size, the glyph is as crisp as the rasterizer can make it, and nothing is computed per frame beyond the quad. The price is that the bitmap belongs to a size: a new size is baked on first use, and a rotated or scaled quad samples the bitmap with its coverage resampled, which blurs it. In the benchmark scene of Chapter~\ref{ch:performance}, 310 strings in five sizes became 3,393 glyph quads, and building the whole frame, text included, took 0.26 to 0.42 ms of CPU.
+
+\subsection{Exact: Moving Text and Offline Export}
+The exact path transforms the glyph outlines on the CPU, in em units through a cache, every frame, and emits them as winding-fill curve records for the compute rasterizer. No atlas is involved and nothing is quantized, so any size and any rotation is exact. It is heavy by design. The header of the text canvas estimates 20 to 80 curve records for a Latin glyph, so one line of 100 glyphs puts 2,000 to 8,000 records of 20 floats each into the compute path. For comparison, the polygon map of the benchmark has 4,800 records and costs about 174 ms of GPU compute on the integrated reference GPU (Chapter~\ref{ch:performance}). The exact path has not been benchmarked separately, so treat that figure as an order of magnitude and not as a measurement of text. Exact is never selected implicitly; when it is set, it wins over the atlas path. Until the exact-curve GPU path exists, it is also the only path that keeps rotated or continuously scaled text sharp.
+
+\section{A Decision Procedure}
+Figure~\ref{fig:textflow} turns the table into a procedure that a person or a program can follow. Answer the questions in order and stop at the first leaf.
+
+\begin{apafigure}{Decision Procedure for the Text Path}{fig:textflow}[A flow chart. Question one asks whether the output is an offline export to a file; yes leads to Exact. Otherwise question two asks whether the text rotates or scales continuously; yes leads to Exact, no leads to Sharp.]
+  \figuregraphic{\figurefont\footnotesize\begin{tikzpicture}[
+      q/.style={draw,diamond,aspect=2.4,inner sep=1pt,align=center},
+      leaf/.style={draw,rounded corners=2pt,minimum height=0.8cm,minimum width=2.6cm,align=center,fill=black!6},
+      >=Stealth]
+    \node[q] (q1) at (0,0) {Is the output an\\offline export to a file?};
+    \node[leaf] (exact) at (6.2,0) {Exact\\\scriptsize useExactText};
+    \node[q] (q2) at (0,-2.4) {Does the text rotate or\\scale continuously?};
+    \node[leaf] (sharp) at (0,-4.6) {Sharp\\\scriptsize useTextAtlas(RasterFont)};
+    \draw[->] (q1) -- node[above]{yes} (exact);
+    \draw[->] (q1) -- node[right]{no} (q2);
+    \draw[->] (q2.east) -- node[above]{yes} ([yshift=-0.0cm]exact.south);
+    \draw[->] (q2) -- node[right]{no} (sharp);
+  \end{tikzpicture}}
+\end{apafigure}
+
+\section{Examples}
+Both paths start from the same two steps: obtain the text canvas, and give it a font. The first example is Sharp, the default. The font is baked on demand, and the renderer is told about it once.
+\begin{small}
+\begin{verbatim}
+#include "text_canvas.hh"
+#include "text_atlas.hh"
+
+RasterFont font;                 // loaded through VfeAssets
+std::vector<float> quads;        // glyph quads, reused every frame
+
+vce::uploadTextAtlas(renderer, font);   // once; non-const font
+
+// every frame
+quads.clear();
+TextCanvas& tc = TextCanvas::of(canvas);
+tc.useTextAtlas(&font, &quads);
+tc.text("Hello", 16, 16, 18, palette::white);
+// pass `quads` to Renderer::draw() as the text quads
+\end{verbatim}
+\end{small}
+The second example is Exact, for rotating text or an offline export. It sets the outline cache, and the same text calls then produce winding-fill records instead of quads.
+\begin{small}
+\begin{verbatim}
+const vfe::OutlineCache* cache = /* built from the face */;
+tc.useExactText(cache, face);
+tc.text("Poster", 100, 100, 240, palette::bg);
+// render once to a file, for example with the capture tool
+\end{verbatim}
+\end{small}
+
+\section{Rules}
+\begin{enumerate}
+  \item Sharp is the default for live interfaces. If you do not know which path, it is Sharp.
+  \item Text that really rotates or scales continuously goes through Exact (\cd{textTransformed}); Sharp's per-size coverage blurs when rotated.
+  \item Exact is never a live mode and never the implicit default; do not call it from a render loop.
+  \item Sizes need no bookkeeping. Pass a non-const font to \cd{vce::uploadTextAtlas()} once, and \cd{draw()} bakes missing sizes itself; the glyph appears on the next frame. An event-driven host asks \cd{Renderer::takeTextAtlasBaked()} whether one more frame is needed (Chapter~\ref{ch:ondemand}).
+  \item The font passed to the non-const overload must outlive every later \cd{draw()}.
+  \item Measurement and drawing must use the same font, because measuring one font and drawing another misplaces centered text.
+\end{enumerate}
+
+\section{What Not to Do}
+The following mistakes have each been made, and each is now either a compile-time error, a Debug assertion, or a rule of the audit.
+\begin{itemize}
+  \item Do not render continuously to animate static text. Draw it once with Sharp and let the host redraw on change.
+  \item Do not write a loop that asks a font for its misses, bakes them, and uploads again. That code is obsolete.
+  \item Do not use Exact in a render loop, and do not use it for a static list: Sharp is crisper and far cheaper.
+  \item Do not call a text method on the canvas. The calls \cd{canvas.text()}, \cd{canvas.useTextAtlas()}, and the like no longer exist; use \cd{TextCanvas::of(canvas)}, or include \cd{text_compat.hh} and write \cd{textOf(canvas)}.
+  \item Do not forget the font. With no path set, text draws nothing in Release and asserts in Debug with the message that names both calls.
+  \item Do not include a font-engine header from the draw layer or below. The audit rejects it.
+  \item Do not expect hand-drawn stroke glyphs or a curve-text fallback. Both were erased.
+\end{itemize}
+
+\section{Text in the Layers}
+The text library has a CPU half and a GPU half. The CPU half is the text canvas, the measuring and fitting helpers, the coverage math for linear-light blending, and the responsive size formula. The GPU half is the atlas pass of Chapter~\ref{ch:architecture}, a render-pass hook that owns the atlas image, the quad pipeline, and the per-frame vertex buffers. The toolkit reaches the font through the same \cd{TextCanvas::of(canvas)}, so every widget shares one font state per canvas.

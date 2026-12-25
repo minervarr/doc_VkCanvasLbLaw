@@ -1,0 +1,40 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Compute Interop}\label{ch:interop}
+The author also maintains a Vulkan compute library, \cd{vk_compute}, which lives outside this repository and has no remote. Both libraries open a Vulkan device, so an application that uses both may end up with two instances and two devices. This chapter records how the framework relates to the compute library and why, today, the two devices stay separate. The decision is ADR 0011, accepted on 2026-12-19.
+
+\section{The Decision}
+\begin{enumerate}
+  \item \textbf{The compute library stays independent.} The framework does not depend on it: there is no link, no include in \cd{core/}, \cd{ui/}, \cd{app_shell/}, or \cd{platform/}, no submodule, and no vendored copy. The dependency script already rejects any edge that is not in its two tables, and neither table mentions it. The relationship follows the rule that was applied to the font engine: a sibling, found through one variable (\cd{VKC_DIR}), never required.
+  \item \textbf{The seam is data and nothing more.} The interop header \cd{core/gpu/renderer_vk.hh} exposes \cd{vce::vk::deviceInterop(const Renderer&)}. It returns the instance procedure address, the instance, the physical device, the device, the queue, the queue family and index, the queue count, the API versions, and the set of optional features that the renderer actually enabled. A consumer maps this one structure onto the compute library's external-device structure. The framework includes no header of the compute library to offer it.
+  \item \textbf{The proof is a consumer-side test.} \cd{dev/vkc_interop/vkc_interop_test.cc} creates a headless renderer, tries to import its device, and runs a trivial kernel. It exits with code 77, meaning skipped, without the compute library, without a headless surface, without shaders, or without a GPU.
+\end{enumerate}
+
+\section{Why the Import Is Refused Today}
+The compute library can adopt a device that a host created, so that one application owns one device. Measured on the reference machine, with the renderer on the integrated Intel GPU and the compute library on its own device on the NVIDIA GPU, the import returns an unsupported code with the message that the host device must enable timeline semaphores. The renderer's device differs from what the import needs in three ways, which Table~\ref{tab:import} lists.
+
+\begin{apatable}{Why the Renderer's Device Cannot Be Imported Today}{tab:import}
+  \begin{tabular}{@{}L{1.7in}L{1.8in}L{2.3in}@{}}
+    \toprule
+    \stubhead{Need of the import} & Renderer today & Reason \\
+    \midrule
+    Timeline semaphores, a Vulkan 1.2 or newer device & Instance created as Vulkan 1.1, no timeline feature chained & 1.1 is the deliberate floor, because Android's minimum SDK is 26; the 1.2 feature structures are not valid under a 1.1 instance version. \\
+    A queue reserved for the compute library & One queue, used by the renderer & Queue submission needs external synchronization; sharing the single queue would force a lock across \cd{draw()} and every compute submit. \\
+    Optional features such as 64-bit types, buffer device address, memory budget & Not enabled & Pay for use (ADR 0004): only the basic sampler and storage-image features and shader draw parameters are enabled. \\
+    \bottomrule
+  \end{tabular}
+\end{apatable}
+
+The function \cd{deviceInterop()} reports exactly this truth: the flag for timeline semaphores is false, the queue count is one, and the instance API version is 1.1. A consumer sees the verdict before it calls the import, and the test asserts it. The structure never states a feature the renderer did not enable, because the compute library would trust it and use it. The comment in \cd{renderer_vk.cc} requires the structure to be kept in step with the logical-device creation.
+
+\section{Why Two Devices Are Acceptable}
+\begin{itemize}
+  \item A desktop driver supports several devices on one physical device, and on different ones. In the measured run, the compute library chose the discrete GPU and the renderer the integrated one, which is each library's own default policy: the renderer takes enumeration order and never silently moves a hybrid laptop to its discrete GPU.
+  \item The two libraries exchange data by explicit copies today. The compute library cannot yet share buffers or images by handle with a host renderer, so a shared device would not remove the copies, only the second context.
+  \item The cost of the second device is an idle device and a pipeline-cache directory, and only an application that links the compute library pays it.
+  \item Making the import clean would change the renderer's device creation: a 1.2 instance where available, a timeline feature chain, a second queue, and optional features by request. That is a renderer feature with its own risk on Android and its own measurements, and it should not be added for a consumer that does not exist yet.
+\end{itemize}
+
+\section{Consequences and the Route Forward}
+No new dependency, target, or link edge was added. The licenses stay separate: the framework is licensed under AGPLv3 and the compute library under AGPL-3.0-only, and an application that links both distributes under AGPL-3.0. A consumer that wants one device has two routes. It can keep two devices, which works now and is the fallback path of the test. Or it can open a follow-up that gives the renderer an opt-in compute-capable device, with timeline semaphores, a second queue in the family, and requested features. The function \cd{deviceInterop()} would then report the new truth, and the test would take its first branch, import accepted, without edits.
+
+Three alternatives were rejected. Depending on the compute library would make a graphics library require a compute library and force its shader build on every consumer. Enabling everything the compute library asks for, always, would raise the Vulkan floor above Android's and violate pay for use. Copying the import logic into the framework would break the rule of one canonical place per fact.

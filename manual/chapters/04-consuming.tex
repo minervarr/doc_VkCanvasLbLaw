@@ -1,0 +1,110 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Consuming the Framework}\label{ch:consuming}
+This chapter is a recipe book. It shows how an application adds the framework to its own CMake project in the three supported configurations: shapes only, shapes with text, and the full toolkit with the application shell. The repository has no root \cd{CMakeLists.txt}, so a consumer adds the directories it needs; that is deliberate, because it lets the consumer decide which targets exist at all.
+
+\section{Where Things Live}
+Four variables control the wiring, and Table~\ref{tab:cmakevars} lists them. The font-engine variables are defined in \cd{cmake/VceFontEngine.cmake}, which \cd{core/CMakeLists.txt} includes.
+
+\begin{apatable}{CMake Variables That Control a Consumer Build}{tab:cmakevars}
+  \begin{tabular}{@{}lL{1.0in}L{3.4in}@{}}
+    \toprule
+    \stubhead{Variable} & Default & Effect \\
+    \midrule
+    \cd{VCE_WITH_TEXT} & \cd{ON} & \cd{ON} builds \cd{vk_canvas_text} and \cd{vk_canvas_ui}, which need the font engine. \cd{OFF} builds shapes only; the engine is never read, so it need not exist. \\
+    \cd{FONT_ENGINE_DIR} & sibling checkout & The \cd{vulkan_font_engine} checkout, the directory that holds its \cd{core/} and \cd{shaders_src/}. \\
+    \cd{VCE_BUILD_UI} & \cd{ON} & \cd{OFF} skips the toolkit. It is forced off when text is off, because the toolkit draws its labels through the text library. \\
+    \cd{VCE_SLANGC} & none & Path of \cd{slangc}; otherwise \cd{VULKAN_SDK}, then the \cd{PATH}. \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{With text requested and no engine at \cd{FONT_ENGINE_DIR}, configuration stops with a fatal error that names the variable and the clone address.}
+\end{apatable}
+
+\section{The Sibling Layout}
+The default location of the font engine is the directory beside the framework. On the author's machine the two repositories sit under the same parent, so no variable needs to be passed.
+\begin{small}
+\begin{verbatim}
+minervarr/
+  Vk_Canvas_Lb_LAW/        the framework (this repository)
+  vulkan_font_engine/      the font engine, its own repository
+  vk_compute/              the compute library (optional, local)
+  <app>/ ...               every application, next to the three above
+\end{verbatim}
+\end{small}
+The engine has FreeType as a submodule of its own, so it must be cloned with its submodules.
+\begin{small}
+\begin{verbatim}
+git clone --recurse-submodules \
+    https://github.com/minervarr/vulkan_font_engine \
+    ../vulkan_font_engine
+\end{verbatim}
+\end{small}
+
+\section{Setting Up an Application Repository}
+Since 2026-12-24 there is ONE copy of the framework, of the font engine and of vk\_compute for all the applications: the three directories above. An application does not add them as submodules and does not carry a copy; its \cd{CMakeLists.txt} defines \cd{VK_CANVAS_DIR}, \cd{FONT_ENGINE_DIR} and \cd{VKC_DIR} with the sibling directories as defaults (cache variables, so \cd{-DFONT_ENGINE_DIR=...} still overrides them). A packaging recipe (PKGBUILD) clones the framework and the engine as extra sources named like the sibling directories. A checkout of an application alone does not build: clone the shared directories next to it.
+The Gradle side of an Android application passes the same variable in its CMake arguments when the engine is not the sibling.
+
+\section{Recipe 1: Shapes Only}
+An application that draws rectangles, outlines, segments, polygons, and images needs no font. It configures with text off, and the font engine and FreeType are never touched.
+\begin{small}
+\begin{verbatim}
+set(VCE_WITH_TEXT OFF CACHE BOOL "" FORCE)
+add_subdirectory(framework/Vk_Canvas_Lb_LAW/core
+                 ${CMAKE_BINARY_DIR}/vk_canvas)
+add_executable(myapp main.cc)
+target_link_libraries(myapp PRIVATE vk_canvas_engine)
+\end{verbatim}
+\end{small}
+This links base, draw, and gpu and nothing else. On the reference machine such a program is about 23 KB stripped when it draws one rectangle (Chapter~\ref{ch:performance}).
+
+\section{Recipe 2: Shapes and Text}
+With text on, the same call also builds the font engine's libraries from \cd{FONT_ENGINE_DIR}. The application links the text target in addition to the engine.
+\begin{small}
+\begin{verbatim}
+set(FONT_ENGINE_DIR ${CMAKE_SOURCE_DIR}/framework/vulkan_font_engine
+    CACHE PATH "")
+set(VCE_BUILD_UI OFF CACHE BOOL "" FORCE)
+add_subdirectory(framework/Vk_Canvas_Lb_LAW/core
+                 ${CMAKE_BINARY_DIR}/vk_canvas)
+add_executable(myapp main.cc)
+target_link_libraries(myapp PRIVATE vk_canvas_engine vk_canvas_text)
+\end{verbatim}
+\end{small}
+The application also compiles the two text shaders itself, because the renderer's own shader list does not contain them. They come from the engine's \cd{shaders_src/} through \cd{vce_compile_slang()} in \cd{cmake/VceShaders.cmake}. A consumer that forgets them gets a text pass that cannot load its pipeline.
+
+\section{Recipe 3: The Full Toolkit and the Shell}
+The full configuration adds the toolkit, the portable shell, and one host. The shell and the backend are added after the core, and the application picks exactly one backend for its platform.
+\begin{small}
+\begin{verbatim}
+set(FONT_ENGINE_DIR ${CMAKE_SOURCE_DIR}/framework/vulkan_font_engine
+    CACHE PATH "")
+add_subdirectory(framework/Vk_Canvas_Lb_LAW/core
+                 ${CMAKE_BINARY_DIR}/vk_canvas)
+add_subdirectory(framework/Vk_Canvas_Lb_LAW/platform/linux
+                 ${CMAKE_BINARY_DIR}/wayland)
+add_subdirectory(framework/Vk_Canvas_Lb_LAW/app_shell
+                 ${CMAKE_BINARY_DIR}/app_shell)
+add_executable(myapp main.cc)
+target_link_libraries(myapp PRIVATE
+    vk_canvas_engine vk_canvas_text vk_canvas_ui
+    app_shell app_shell_wayland vk_canvas_wayland)
+\end{verbatim}
+\end{small}
+On Windows the host is \cd{app_shell_win32} and the backend is a single source file that the application compiles. On Android the application uses Gradle, which reaches the same \cd{core/CMakeLists.txt}, and the host \cd{app_shell_android} needs \cd{APP_SHELL_NATIVE_APP_GLUE_DIR} set to the NDK's native glue directory. Three more cache variables name the application for the shell: \cd{APP_SHELL_APP_NAME}, \cd{APP_SHELL_WINDOW_TITLE}, and \cd{APP_SHELL_APP_ID}, together with \cd{APP_SHELL_STATE_HOME} for the directory where the application writes its files.
+
+\section{Prerequisites and Shaders}
+The build needs CMake 3.22.1 or later, Ninja, a C++17 compiler, and the Vulkan loader and headers. The Slang compiler is found through \cd{VCE_SLANGC}, then \cd{VULKAN_SDK}, then the \cd{PATH}; if none works, configuration stops with a clear message, since no hard-coded SDK path remains. Shaders are compiled to SPIR-V 1.3 through GLSL with \cd{-emit-spirv-via-glsl -profile glsl_450}, because the direct output targets version 1.5, which a Vulkan 1.1 instance rejects \parencite{khronos2018spirv}. Compute shaders need the extra argument \cd{-stage compute}.
+
+\section{Which Recipe to Choose}
+Table~\ref{tab:recipes} compares the three recipes. Choose the smallest one that draws what the application needs, because each step adds code to the binary and, for text, a second repository to the checkout.
+
+\begin{apatable}{Link Sets for the Three Consumer Configurations}{tab:recipes}
+  \begin{tabular}{@{}lL{1.7in}L{1.6in}L{1.2in}@{}}
+    \toprule
+    \stubhead{Configuration} & Link set & Needs font engine & Text option \\
+    \midrule
+    Shapes only & \cd{vk_canvas_engine} & No & \cd{VCE_WITH_TEXT=OFF} \\
+    Shapes and text & \cd{vk_canvas_engine}, \cd{vk_canvas_text} & Yes & default \\
+    Toolkit and shell & the line above plus \cd{vk_canvas_ui}, \cd{app_shell}, one host and backend & Yes & default \\
+    \bottomrule
+  \end{tabular}
+\end{apatable}

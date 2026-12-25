@@ -1,0 +1,138 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Architecture}\label{ch:architecture}
+This chapter is the map and the rules. The detailed engine notes remain in the repository file \cd{CLAUDE.md}, the canonical statement of the layers is \cd{docs/ARCHITECTURE.md}, and the direction of the project is set by \cd{docs/ROADMAP.md}. Everything here is enforced by \cd{tools/check_deps.py}, which fails the audit when an include or a CMake link is not an edge of its tables.
+
+\section{The Targets and Their Layers}
+Figure~\ref{fig:layers} shows the targets of the framework as a stack. An arrow points from a target to the one it links directly below it; the complete link sets are in Table~\ref{tab:links}. The three value libraries at the bottom contain no Vulkan and no platform code. The font engine is drawn dashed because it is a sibling repository, found through one CMake variable.
+
+\begin{apafigure}{Targets and Layers of the Framework After the Refactor}{fig:layers}[Seven rows of boxes, top to bottom: consumer application; app shell and the toolkit; platform backends and the text library next to the sibling font engine; the Vulkan renderer next to the image decoding kit; the shape canvas; the base next to paint; and the geometry and color libraries. Arrows point downward from each box to the boxes it links.]
+  \figuregraphic{\figurefont\footnotesize\begin{tikzpicture}[
+      box/.style={draw,rounded corners=1pt,minimum height=0.8cm,align=center,inner sep=2pt},
+      sib/.style={box,dashed},
+      >=Stealth, every edge/.style={draw,->}]
+    \node[box,minimum width=14.4cm] (app) at (0,9) {consumer application};
+    \node[box,minimum width=5.0cm] (shell) at (-4.6,7.5) {app\_shell\\\scriptsize hosts: win32, wayland, android};
+    \node[box,minimum width=4.6cm] (ui) at (1.4,7.5) {vk\_canvas\_ui};
+    \node[box,minimum width=5.0cm] (plat) at (-4.6,6) {platform backends\\\scriptsize vk\_canvas\_wayland, win32, android};
+    \node[box,minimum width=4.6cm] (text) at (1.4,6) {vk\_canvas\_text};
+    \node[sib,minimum width=3.6cm] (font) at (5.9,6) {font\_core, font\_gpu\\\scriptsize sibling repository};
+    \node[box,minimum width=7.4cm] (gpu) at (0,4.5) {vk\_canvas\_gpu};
+    \node[box,minimum width=3.6cm] (img) at (5.9,4.5) {img\_decode\_kit};
+    \node[box,minimum width=7.4cm] (draw) at (0,3) {vk\_canvas\_draw};
+    \node[box,minimum width=3.4cm] (base) at (-2.2,1.5) {vk\_canvas\_base};
+    \node[box,minimum width=3.4cm] (paint) at (2.2,1.5) {vce\_paint};
+    \node[box,minimum width=3.4cm] (color) at (-2.2,0) {vce\_color};
+    \node[box,minimum width=3.4cm] (geom) at (2.2,0) {vce\_geom};
+    \path (app.south -| shell) edge (shell)
+          (app.south -| ui) edge (ui)
+          (shell) edge (plat)
+          (ui) edge (text)
+          (plat.south) edge[bend right=8] (gpu.north west)
+          (text) edge (font)
+          (text.south) edge (gpu.north)
+          (gpu) edge (img)
+          (gpu) edge (draw)
+          (draw.south -| base) edge (base)
+          (draw.south -| paint) edge (paint)
+          (base) edge (color)
+          (paint) edge (geom)
+          (base.south east) edge (geom.north west)
+          (paint.south west) edge (color.north east);
+  \end{tikzpicture}}
+  \figurenote{\cd{vk_canvas_engine} is the interface target that links base, draw, and gpu. The toolkit also links draw and base directly; the full link sets are in Table~\ref{tab:links}.}
+\end{apafigure}
+
+The rule for reading the figure is simple. A target may use anything below it and nothing above it, and two boxes on the same row do not depend on each other. The shell does not include the toolkit, the draw layer does not include text, and the renderer does not know that fonts exist.
+
+\section{Link Graph}
+Table~\ref{tab:links} lists every library target and the project targets it links. The set is exact: a missing link is as much an error as an extra one, so the CMake files and the script cannot drift apart. System libraries such as Vulkan and Wayland are not project targets and are ignored by the check.
+
+\begin{apatable}{Library Targets and the Project Targets They Link}{tab:links}
+  \begin{tabular}{@{}L{1.7in}L{1.4in}L{2.8in}@{}}
+    \toprule
+    \stubhead{Target} & Directory & Links \\
+    \midrule
+    \cd{vce_geom} & \cd{core/geom} & nothing \\
+    \cd{vce_color} & \cd{core/color} & nothing \\
+    \cd{vce_paint} & \cd{core/paint} & \cd{vce_geom}, \cd{vce_color} \\
+    \cd{vk_canvas_base} & \cd{core/base}, \cd{input}, \cd{layout} & \cd{vce_color}, \cd{vce_geom} \\
+    \cd{vk_canvas_draw} & \cd{core/draw} & \cd{vk_canvas_base}, \cd{vce_paint} \\
+    \cd{vk_canvas_gpu} & \cd{core/gpu} & \cd{vk_canvas_draw}, \cd{vk_canvas_base}, \cd{img_decode_kit} \\
+    \cd{vk_canvas_text} & \cd{core/text} & \cd{vk_canvas_draw}, \cd{vk_canvas_gpu}, \cd{font_core}, \cd{font_gpu} \\
+    \cd{vk_canvas_engine} & interface & \cd{vk_canvas_base}, \cd{vk_canvas_draw}, \cd{vk_canvas_gpu} \\
+    \cd{vk_canvas_ui} & \cd{ui/} & \cd{vk_canvas_text}, \cd{vk_canvas_draw}, \cd{vk_canvas_base} \\
+    \cd{vk_canvas_ui_demo} & \cd{ui/demo} & \cd{vk_canvas_ui} \\
+    \cd{vk_canvas_capture} & \cd{core/capture} & \cd{vk_canvas_engine} \\
+    \cd{vk_canvas_wayland} & \cd{platform/linux} & \cd{vk_canvas_engine} \\
+    \cd{app_shell} & \cd{app_shell/} & nothing (portable) \\
+    \cd{app_shell_win32}, \cd{_wayland}, \cd{_android} & \cd{app_shell/os} & \cd{app_shell} \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{From \cd{TARGET_LINK_RULES} in \cd{tools/check_deps.py}. \cd{vk_canvas_core} is a deprecated alias and is not listed; see Chapter~\ref{ch:migration}.}
+\end{apatable}
+
+Two targets carry names that need an explanation. The target \cd{vk_canvas_engine} is the interface target for consumers that draw shapes and nothing else: it combines base, draw, and gpu and contains no text and no font. The target \cd{vk_canvas_core} used to be the umbrella of everything. It stays for one release as an alias of the engine, the text library, and the toolkit, and it prints a CMake deprecation message for every target that links it.
+
+\section{Include Rules by Layer}
+The link graph says what a target may link; the include graph says what a source file may include. Table~\ref{tab:layers} states both in one place. The script keeps the include graph in a second table, \cd{LAYER_GRAPH}, which covers every layer of the core, the toolkit, the shell, the platform backends, and the consumers that exercise them.
+
+\begin{apatable}{Allowed and Forbidden Includes by Layer}{tab:layers}
+  \begin{tabular}{@{}lL{2.3in}L{2.2in}@{}}
+    \toprule
+    \stubhead{Layer} & May include & Must never include \\
+    \midrule
+    \cd{core/geom}, \cd{color} & C++ standard library & everything else \\
+    \cd{core/paint} & geom, color & base, draw, gpu, font, platform \\
+    \cd{core/base} & geom, color & paint, Vulkan, platform SDKs, application concepts \\
+    \cd{core/input}, \cd{layout} & base, geom, color & paint, draw, toolkit, gpu \\
+    \cd{core/draw} & base, paint, geom, color & input, layout, text, any font-engine header, gpu \\
+    \cd{core/gpu} & draw, base, paint, geom, color, the platform seam & text, any font-engine header, toolkit \\
+    \cd{core/text} & draw, gpu, base, paint, geom, color, font libraries & toolkit, application concepts, platform SDKs \\
+    \cd{ui/} & text, draw, base, input, layout, paint, geom, color & gpu, Vulkan, platform SDKs, the renderer \\
+    Portable shell & base, input, layout, color, geom & toolkit, draw, gpu, Vulkan \\
+    Shell hosts & the portable shell, the engine up to gpu, the backends & toolkit \\
+    Platform backends & the engine up to gpu & text, toolkit, shell \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{Capture, tests, demonstrations, and the development tree are consumers: they may use what they exercise, and nothing includes them.}
+\end{apatable}
+
+Some rules were added only after the refactor and are worth stating. The renderer header and the platform header include no Vulkan at all. The old name \cd{log.hh} is rejected everywhere because the font engine has its own logging header, and the framework logs through \cd{vce_log.hh}. The draw layer and everything below it must not include a font-engine header, and the draw target may link only base and paint.
+
+\section{Repository and Build Topology}
+The repository has no root \cd{CMakeLists.txt}. The files \cd{core/CMakeLists.txt}, \cd{ui/CMakeLists.txt}, \cd{app_shell/CMakeLists.txt}, and the two desktop platform files own their builds, and Android is driven by Gradle under \cd{platform/android/}. A consumer adds \cd{core/}, \cd{app_shell/}, and exactly one backend. The directory \cd{dev/} holds a superbuild for development only; it is not a library entry point.
+
+Two third-party trees are involved, and they are treated differently on purpose. The image decoding kit is checked in under \cd{first_party/}, and it includes nothing from the framework. The font engine is not in the tree at all. It is its own repository, with FreeType as a nested submodule of its own, and the framework finds it through the variable \cd{FONT_ENGINE_DIR} (Chapter~\ref{ch:consuming}). The reason is the rule that there is exactly one copy of the engine per checkout, owned by the top-level project, so that no clone ever holds a duplicate.
+
+Shaders are written in Slang. Every shader that the renderer loads lives in this repository's \cd{shaders_src/}; the font engine keeps only its own text shaders. The framework defines its own global asset reader in \cd{core/base/asset_io.hh}, and the font engine has a separate one in its own namespace. A thin adapter, \cd{VfeAssets} in \cd{core/text/font_assets.hh}, hands a framework reader to a font-engine call, so neither library includes the other's seam header.
+
+\section{The Pass Seam}
+Text must be drawn inside the renderer's render pass, but the renderer must not know about fonts. The refactor solved this with a hook. The interop header \cd{core/gpu/renderer_vk.hh} declares \cd{vce::vk::RenderPassHook} with the operations attach, detach, begin draw, upload, has work, record, and take redraw, and \cd{vce::vk::PassHost}, which carries the device, the queue, the command pool, and the render pass to record into. One hook can be registered for each renderer, and \cd{draw()} calls it inside the interface pass and inside the sRGB second pass. The text library registers its atlas pass through the call \cd{vce::uploadTextAtlas(renderer, font)}. As a result the gpu target includes no font header and links no font library, and its size dropped accordingly (Chapter~\ref{ch:performance}).
+
+\section{Runtime Frame Flow}
+A frame passes through five steps.
+\begin{enumerate}
+  \item The host owns the platform window and a renderer. It implements three seams from \cd{core/gpu/platform.hh}: the surface provider, the asset reader, and the frame waker. The surface provider speaks opaque handles, so the header contains no Vulkan type.
+  \item The application builds the frame into reusable buffers: curve records, shape vertices, text quads, and lists of background and foreground images.
+  \item The renderer composites, in order, the camera or external image, background images, shapes, the curve overlay, foreground images, and then the pass hook, which draws the text. When the sRGB text pass is active, it is a second render pass so that blending reads the page in linear light.
+  \item Two frames are in flight. The curve overlay is single-buffered and waits for the previous frame, while hosts that use the shape path overlap the work of the CPU and the GPU fully. The large resources of the compute rasterizer are allocated on the first non-empty upload, so a host that uses only shapes never pays for them.
+  \item When a window disappears and returns under a live process, surface recreation rebuilds the swapchain without rebuilding the device, the pipelines, or the textures. It reports an incompatible change of format or color space instead of guessing.
+\end{enumerate}
+Whether a frame is drawn at all is decided by the shell and not by the renderer (Chapter~\ref{ch:ondemand}).
+
+\section{Ownership and Lifetime}
+The type that creates a Vulkan handle destroys it. The renderer owns the device, the swapchain, the pipelines, and the atlases, and it lends borrowed handles through the interop header to a consumer that needs them. The overlay rasterizer and the image layer are internal owners with an explicit cleanup, and copying is deleted on all three owners because a copy would free a handle twice; a test pins this at compile time.
+
+The canvas owns nothing on the GPU. It appends to vectors owned by the caller, and the caller clears and reuses them once per frame. The three seams are borrowed by reference for the lifetime of the renderer, so the host must outlive it. Code under \cd{wip/} belongs to no target and has no lifetime guarantees.
+
+\section{Error Handling}
+Every Vulkan call that can fail is checked, with the file, the line, and the result in the report. Construction fails loudly and leaves no half-initialized owner, and cleanup can be repeated and is safe after a partial initialization. Recoverable conditions, such as an out-of-date swapchain, a lost surface, or a lost device, are reported through a return value or a status and never as an exception from a destructor or from a hot path. A per-frame path does not wait for the queue to go idle unless the caller asks for it. Chapter~\ref{ch:reliability} gives the details.
+
+\section{Threading Contract}
+Drawing, swapchain recreation, and texture upload are operations of the render thread. The camera frame update may be called from another thread; on Android the hardware-buffer path is guarded by a mutex, and the pending frame is consumed on the render thread. The frame waker and the host's frame request may be called from any thread, and the platform implementation owns its synchronization. Nothing else is implicitly thread safe.
+
+\section{Public Header Boundaries}
+Four headers are free of Vulkan and platform SDKs by rule: the base types header, the canvas header, and, since the refactor, the renderer header and the platform header. Raw Vulkan handles live only in the interop header, which a consumer includes on purpose. The renderer hides its state behind a pointer to an implementation class, and the toolkit must not include it. The output-target header is also free of Vulkan. The program seam of the shell uses portable rectangle and color types, not Win32 types.
+
+\section{Known Deviations}
+Three deviations are tracked. The largest engine translation units, the overlay rasterizer (677 lines) and the renderer (632 lines), are each one subsystem and are not split further. The logging header and the interop header contain guarded platform includes, which the dependency script allows by name. Finally, long historical narratives in code comments should move to the decision records and leave only invariants in the code.

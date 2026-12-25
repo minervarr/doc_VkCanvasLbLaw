@@ -1,0 +1,61 @@
+# E2 canvas ctest FINAL run: 54 tests, 54 passed, 0 skipped, 0 failed
+start: 2026-12-24T17:36:49Z; host: Linux 7.3.8-arch1-1 x86_64; canvas_bench picked Intel UHD (TGL GT1); RTX 3050 present
+commit: 5b75e55 + manual input fix + golden_hashes.txt Intel 1920x1080 line re-recorded (old line kept in docs/baseline/golden_hashes_2026-12-19.txt)
+configure: -DVCE_TEST_FONT_PRIMARY=/opt/matrix_player/fonts/newcomputermodern/NewCM10-Regular.otf -DVCE_BENCH_FONT=<same> -DVKC_DIR=/home/nerio/code/minervarr/vk_compute -DVFE_TEST_VARFONTS_DIR=/usr/share/fonts/Adwaita:<equal-earth-atlas fonts> -DVCE_DEV_BUILD_SHADERS=ON
+ 1/54 Test #35: vfe_outline_compare_test .........   Passed   11.69 sec
+ 2/54 Test #54: canvas_scene_hash ................   Passed   14.22 sec
+ 3/54 Test #38: vfe_face_compare_test ............   Passed   33.98 sec
+ 4/54 Test #34: vfe_sfnt_test ....................   Passed    9.93 sec
+ 5/54 Test #37: vfe_fuzz_test ....................   Passed    8.32 sec
+ 6/54 Test #40: vfe_shaper_test ..................   Passed    7.09 sec
+ 7/54 Test #27: vfe_area_raster_test .............   Passed    1.50 sec
+ 8/54 Test #30: vfe_raster_font_test .............   Passed    0.34 sec
+ 9/54 Test #29: vfe_wide_math_test ...............   Passed    0.34 sec
+10/54 Test #21: renderer_lifecycle_test ..........   Passed    0.24 sec
+11/54 Test #17: text_api_test ....................   Passed    0.15 sec
+12/54 Test #26: vfe_glyph_raster_test ............   Passed    0.11 sec
+13/54 Test  #2: canvas_lean_proofs ...............   Passed    0.99 sec
+14/54 Test #22: text_edge_probe ..................   Passed    0.09 sec
+15/54 Test #24: gpu_smoke_test ...................   Passed    0.09 sec
+16/54 Test #23: text_r16_probe ...................   Passed    0.09 sec
+17/54 Test #53: vkc_interop_test .................   Passed    0.09 sec
+18/54 Test  #3: capture_smoke_test ...............   Passed    0.07 sec
+19/54 Test #20: shape_outline_probe ..............   Passed    0.07 sec
+20/54 Test #25: vfe_gpos_kern_test ...............   Passed    0.07 sec
+21/54 Test #33: vfe_outline_cache_test ...........   Passed    0.02 sec
+22/54 Test  #1: canvas_catalog_check .............   Passed    0.02 sec
+23/54 Test #19: text_paths_test ..................   Passed    0.01 sec
+24/54 Test #10: output_target_test ...............   Passed    0.01 sec
+25/54 Test #41: pager_test .......................   Passed    0.00 sec
+26/54 Test #36: vfe_outline_synth_test ...........   Passed    0.00 sec
+27/54 Test #47: frame_alloc_test .................   Passed    0.00 sec
+28/54 Test #46: context_demo_test ................   Passed    0.00 sec
+29/54 Test #32: vfe_shelf_packer_test ............   Passed    0.00 sec
+30/54 Test #45: context_widgets_test .............   Passed    0.00 sec
+31/54 Test #42: widget_geometry_test .............   Passed    0.00 sec
+32/54 Test #43: ui_state_test ....................   Passed    0.00 sec
+33/54 Test #16: text_fit_test ....................   Passed    0.00 sec
+34/54 Test #31: vfe_cell_key_test ................   Passed    0.00 sec
+35/54 Test #28: vfe_area_union_test ..............   Passed    0.00 sec
+36/54 Test #15: canvas_records_test ..............   Passed    0.00 sec
+37/54 Test #12: text_buffer_test .................   Passed    0.00 sec
+38/54 Test #13: undo_redo_test ...................   Passed    0.00 sec
+39/54 Test #11: gesture_test .....................   Passed    0.00 sec
+40/54 Test  #4: text_cover_test ..................   Passed    0.00 sec
+41/54 Test #50: utf16_utf8_test ..................   Passed    0.00 sec
+42/54 Test #44: theme_test .......................   Passed    0.00 sec
+43/54 Test #18: owner_semantics_test .............   Passed    0.00 sec
+44/54 Test  #5: color_test .......................   Passed    0.00 sec
+45/54 Test  #6: paint_test .......................   Passed    0.00 sec
+46/54 Test  #9: frame_input_test .................   Passed    0.00 sec
+47/54 Test  #8: animated_float_test ..............   Passed    0.00 sec
+48/54 Test #48: ui_metrics_test ..................   Passed    0.00 sec
+49/54 Test #51: touch_hover_test .................   Passed    0.00 sec
+50/54 Test  #7: layout_test ......................   Passed    0.00 sec
+51/54 Test #14: vk_result_test ...................   Passed    0.00 sec
+52/54 Test #52: frame_scheduler_test .............   Passed    0.00 sec
+53/54 Test #49: ui_orientation_test ..............   Passed    0.00 sec
+54/54 Test #39: vfe_var_compare_test .............   Passed    7.31 sec
+100% tests passed out of 54
+Total Test time (real) =  49.61 sec
+rc=0

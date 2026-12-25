@@ -1,0 +1,133 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Testing and Audit}\label{ch:testing}
+This chapter describes how the tree is built on Linux and how it is checked. Build trees are always created outside the source tree, by default under \cd{/tmp/opencode}. The canonical statement is \cd{docs/TESTING.md}; the single command that runs everything is \cd{tools/audit.sh}.
+
+\textbf{Split layout (2026-12-25).} The tree is now three sibling repositories: \cd{src_VkCanvasLbLaw} (engine), \cd{test_VkCanvasLbLaw} (tests, probes, benchmarks, \cd{tools/audit.sh}) and \cd{doc_VkCanvasLbLaw} (this manual). Where this chapter says \cd{dev/}, \cd{core/tests/}, \cd{ui/tests/} or \cd{tools/}, read the top-level \cd{CMakeLists.txt} of \cd{test_VkCanvasLbLaw} and its \cd{tests/} and \cd{tools/}; the configure command is \cd{cmake -S test_VkCanvasLbLaw -B <dir> -G Ninja -DCMAKE_BUILD_TYPE=Debug}. The sixteen \cd{vfe\_*} tests of the font engine now belong to \cd{test_VulkanFontEngine}. The old paths in the rest of the text are kept as history.
+
+\section{Prerequisites}
+The build needs CMake 3.22.1 or later, Ninja, a C++17 compiler, and the Vulkan loader and headers. Shaders are written in Slang, and the compiler \cd{slangc} is found through \cd{-DVCE_SLANGC}, then \cd{VULKAN_SDK}, then the \cd{PATH}. The Linux backend also needs the Wayland client and cursor libraries, xkbcommon, the Wayland scanner, and the protocol definitions. Android uses NDK 29.0.14206865 with compile SDK 37 and minimum SDK 26. The tests that draw text need the font engine at \cd{FONT_ENGINE_DIR}, which \cd{tools/audit.sh} sets to the sibling checkout when the variable is not set.
+
+\section{One Command}
+The script \cd{tools/audit.sh} configures and builds the development tree, builds the header self-containment target, runs every test, and checks the Release size budgets. It then runs validation-layer runs of the GPU tests, a build with ASan and UBSan, repeated soak runs, and libFuzzer. A stage that cannot run prints the reason and is skipped; it is never counted as a pass. Table~\ref{tab:stages} lists the stages in order, and Table~\ref{tab:audit-stages-detail} gives the command of each.
+
+\begin{apatable}{Stages of the Audit Script}{tab:stages}
+  \begin{tabular}{@{}rL{1.5in}L{2.9in}@{}}
+    \toprule
+    \stubhead{No.} & Stage & What it proves \\
+    \midrule
+    1 & Dependency and inventory & \cd{tools/check_deps.py}: every include edge and every link edge is in the tables, and every compiled source belongs to a target. \\
+    2 & Configure and header check & The development tree configures, and every public header compiles on its own (\cd{check_headers}). \\
+    3 & Build and tests & Everything builds, and every CTest entry passes; GPU tests skip with code 77 when no device exists, and a skip is printed, never counted as a pass. \\
+    4 & Size & The Release probes stay within \cd{tools/size_budgets.txt}. Off with \cd{VK_AUDIT_SIZE=0}. \\
+    5 & Validation layer & The four GPU binaries run under the Khronos validation layer and fail on any validation message. Off with \cd{VK_AUDIT_VALIDATION=0}. \\
+    6 & Sanitizers & ASan and UBSan with leak detection over every test. Off with \cd{VK_AUDIT_SANITIZE=0}. \\
+    7 & Soak & The smoke and lifecycle tests repeat until a failure or the repeat count (default 5). Off with \cd{VK_AUDIT_SOAK=0}. \\
+    8 & Fuzz & libFuzzer on the UTF-8, text buffer, HTML stripping, and UTF-16 targets, 5 seconds each by default. Off with \cd{VK_AUDIT_FUZZ_SECONDS=0}. \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{The application shell is part of the same development tree, so stages 2, 3, 6, and 8 cover it as well.}
+\end{apatable}
+
+\begin{small}
+\begin{verbatim}
+Vk_Canvas_Lb_LAW/tools/audit.sh
+\end{verbatim}
+\end{small}
+
+\section{Building by Hand}
+The development tree can also be configured, built, and tested directly. The flags in Table~\ref{tab:run-flags} decide whether the tests that need fonts or the compute library run or skip; the final run of 2026-12-24 used all of them.
+
+\begin{apatable}{Configure Flags That Decide Whether Tests Run}{tab:run-flags}
+  \begin{tabular}{@{}L{2.0in}L{3.6in}@{}}
+    \toprule
+    \stubhead{Flag} & Effect \\
+    \midrule
+    \cd{-DVCE_TEST_FONT_PRIMARY=<file>} & Face of the text probes; the fallback is the Latin Modern face of the font engine \\
+    \cd{-DVCE_BENCH_FONT=<file>} & Face of \cd{canvas_bench} and of \cd{canvas_scene_hash}; a cache variable \\
+    \cd{-DVKC_DIR=<dir>} & The compute library; without it \cd{vkc_interop_test} is not built \\
+    \cd{-DVFE_TEST_VARFONTS_DIR=<dirs>} & Colon-separated directories of variable fonts for \cd{vfe_var_compare_test} \\
+    \cd{-DVCE_DEV_BUILD_SHADERS=ON} & Builds the shaders that the GPU tests need \\
+    \bottomrule
+  \end{tabular}
+\end{apatable}
+
+\begin{small}
+\begin{verbatim}
+cmake -S Vk_Canvas_Lb_LAW/dev -B /tmp/opencode/vk-dev \
+  -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build /tmp/opencode/vk-dev
+ctest --test-dir /tmp/opencode/vk-dev --output-on-failure
+\end{verbatim}
+\end{small}
+The same tree builds the application shell and its tests. A machine without Wayland development packages can turn the shell and the backend off with \cd{VCE_DEV_BUILD_APP_SHELL=OFF} and \cd{VCE_DEV_BUILD_PLATFORM=OFF}. Android is built with \cd{./gradlew assembleDebug} in \cd{platform/android/}, and Windows with \cd{Build.bat} in \cd{platform/windows/}.
+
+\section{The Dependency Check}
+The script \cd{tools/check_deps.py} is intentionally a source-level check and not a compiler. It encodes the whole layering in two tables.
+\begin{itemize}
+  \item \cd{LAYER_GRAPH} lists every layer of the core, the toolkit, the shell, the shell hosts, the platform backends, and the consumers (capture, tests, the demonstration, and the development tree), with every allowed include edge. An include that is not in the row of the including layer fails the audit. Table~\ref{tab:layers} is this table in prose.
+  \item \cd{TARGET_LINK_RULES} lists the exact set of project targets that each CMake target links. The set is exact in both directions, so a missing link fails as well as an extra one. Table~\ref{tab:links} is this table.
+\end{itemize}
+Around the two tables, the script enforces the rules added by the refactor.
+\begin{itemize}
+  \item The layers geometry through draw, and gpu, must not include a font-engine header, and the draw target links only base and paint.
+  \item The text target links only draw, gpu, \cd{font_core}, and \cd{font_gpu}, and the toolkit must link text.
+  \item The renderer header and the platform header include no Vulkan.
+  \item Nothing in the framework includes a header named \cd{log.hh}, because the font engine has its own.
+  \item Platform backends never include text, the toolkit, or the shell; the portable shell never includes draw; and nothing under \cd{core/}, \cd{ui/}, or \cd{platform/} includes the shell.
+  \item Every \cd{.cc} file under \cd{core/} belongs to exactly one module target, and no inventory entry is stale.
+\end{itemize}
+The font-header rule needs the font engine's headers, so the script reads \cd{FONT_ENGINE_DIR} from the environment, with the same default as CMake; when the engine is absent the rule is skipped, as for a shapes-only tree. On the day of this edition the script reported 91 core, 46 toolkit, and 38 shell files, with 55 engine and 13 shell compiled sources.
+
+\section{Test Tiers}
+Tests are plain binaries that use \cd{assert()}, with no test framework, and CTest discovers and runs them. Table~\ref{tab:tiers} lists the four tiers.
+
+\begin{apatable}{Test Tiers}{tab:tiers}
+  \begin{tabular}{@{}lL{1.8in}L{2.1in}@{}}
+    \toprule
+    \stubhead{Label} & What it checks & Failure policy \\
+    \midrule
+    \cd{unit} & Pure logic on the CPU, with no GPU and no swapchain & Must pass \\
+    \cd{gpu} & Headless surface, real swapchain, pixel probes & Skipped with exit code 77 if the device or the shaders are missing \\
+    \cd{bench} & Frame time, startup, allocation, and binary size & A size overrun fails; timing is only reported \\
+    \cd{fuzz} & UTF-8 and UTF-16 handling, the text buffer, and the HTML sidecar parser & A crash is a bug \\
+    \bottomrule
+  \end{tabular}
+\end{apatable}
+
+The development tree registers 54 CTest tests. On 2026-12-19 it registered 40, and all 40 passed. The font engine's registrations grew from 7 to 16, and the rest of the difference is the 16-bit atlas probe, the interop test with the compute library, the pixel hash of the benchmark scenes, the catalogue check, and the Lean proofs (\cd{canvas_lean_proofs}, Appendix~\ref{app:formal}); Appendix~\ref{app:testcat} lists all 54, one by one. They are made of the tests in \cd{core/tests/} (the CPU-only ones and the GPU probes \cd{text_edge_probe}, \cd{text_r16_probe}, \cd{shape_outline_probe}, \cd{gpu_smoke_test}, and \cd{renderer_lifecycle_test}), 7 in \cd{ui/tests/}, 5 in \cd{app_shell/tests/}, and 16 of the font engine, which register as \cd{vfe_*}. The whole set was leak-free under the sanitizers on 2026-12-19. The text tests use the canonical font in \cd{assets/fonts} when it is checked in, and otherwise the small face in the font engine checkout; with neither they skip with code 77. The engine's own tests skip unless the fonts directory is given: an earlier run without it skipped 22 of the then 52 tests and ran 30. A skipped test is a test that checked nothing, and it is never reported as a pass.
+
+The reference run is the final run of 2026-12-24 (started 17:36:49 UTC), with 54 tests; every figure of this paragraph comes from it. It ended with exit code 0 after 49.61 s: 54 passed, none failed, and none was skipped. The copy stored as \cd{docs/baseline/ctest\_E2.txt} is this same run. The script \cd{python3 -I tools/check_test_catalog.py} prints \texttt{test catalogue ok: 54 tests}. Earlier runs of the day had two failures. One was \cd{canvas_catalog_check}, which failed only because the row of the new test \cd{canvas_lean_proofs} did not exist yet in Appendix~\ref{app:testcat}. The other was \cd{canvas_scene_hash} on the Intel UHD Graphics, where four of its eight scenes (\cd{ui-curves}, \cd{map}, \cd{map-grid4}, and \cd{ui-curves+map-grid4}) differed from the hashes stored on 2026-12-19. The cause is proven: with the canvas at commit e7bb0a0 and the font engine at commit c7e514a, the state of 2026-12-19, built in a separate tree, all eight hashes reproduce the stored line exactly. The harness and the stored values were valid, and the four scenes differ now because they draw text and shapes and the engine changed since (declared pixel changes T20, T25, T26, T27, and T29, and the canvas port). The Intel UHD line at 1920 by 1080 of \cd{dev/bench/golden_hashes.txt} was therefore re-recorded, the old line is kept in \cd{docs/baseline/golden_hashes_2026-12-19.txt}, and the new hashes are deterministic over three runs. The lines of the RTX 3050 and of the Intel UHD at 1003 by 611 were stale and were re-recorded afterwards by hand with \cd{--x11} and \cd{--res 1003x611}; the test itself checks only the default device. The re-recording does not separate the text engine alone from the canvas port. The probe \cd{text_r16_probe} passed in this run, and an earlier separate run on two GPUs gave its figures: it passes on the RTX 3050 and on the Intel UHD, where 316 and 476 of 102,400 pixels differ between the 8-bit and the 16-bit atlas, by at most 3 and 2 levels. On the NVIDIA driver, which has no \cd{VK_EXT_headless_surface}, the probe draws to an unmapped X11 window that is never shown (commit 85aee30).
+
+The test \cd{vkc_interop_test} checks that the Renderer's device can be adopted by the compute library. Since 2026-12-24 the Renderer enables \cd{bufferDeviceAddress} and timeline semaphores when the device offers them, also through the KHR extensions on a Vulkan 1.1 instance, so on the Intel UHD the import that used to be refused is accepted and the kernel runs on one device. The test accepts both outcomes, and skips without \cd{VKC_DIR}; in the final run it was built with it and passed. The three checkouts that make this possible, the canvas, the font engine, and the compute library, now sit once next to each other, and the variables \cd{FONT_ENGINE_DIR}, \cd{VK_CANVAS_DIR}, and \cd{VKC_DIR} default to those siblings.
+
+\subsection{Why the Earlier Run Skipped Six Tests}\label{sec:cat-reference-run}
+An earlier run of the same day ran 52 tests, passed 46, and skipped 6, which checked nothing. The causes were three. First, \cd{text_paths_test}, \cd{text_edge_probe}, \cd{text_r16_probe}, and \cd{canvas_scene_hash} need a text face, and the fallback face pointed at a \cd{font.otf} in the font engine's Android assets that had been deleted. The fallback in \cd{core/CMakeLists.txt} and in \cd{dev/bench/CMakeLists.txt} is now \cd{assets/fonts/latinmodern/lmroman10-regular.otf} of the font engine, and \cd{VCE_BENCH_FONT} is a cache variable, so it can be set on the command line. Second, \cd{vkc_interop_test} is built only when \cd{VKC_DIR} names the compute library. Third, \cd{vfe_var_compare_test} needs a variable font, found through \cd{VFE_TEST_VARFONTS_DIR}. The final run set all of these, and no test skipped.
+
+A new test follows the family convention: plain \cd{assert()}, \cd{#undef NDEBUG}, and no framework. It is registered in \cd{core/CMakeLists.txt} with \cd{vce_add_pure_test}, which gives it the \cd{unit} label. Tests of engine logic live in \cd{core/tests/}, tests of the toolkit in \cd{ui/tests/}, and tests of the shell in \cd{app_shell/tests/}. They stay free of Vulkan and platform headers wherever the code allows it. Rendering has no golden-image suite; the GPU probes assert structural pixels.
+
+\section{Size Budgets}
+The script \cd{tools/size_report.sh} rebuilds the Release feature probes with section collection on and off, prints the size table, and checks the budgets of \cd{tools/size_budgets.txt}. Setting \cd{VK_SIZE_BUDGET=0} reports without failing. Table~\ref{tab:sizes} gives the budget and the latest measurement of each probe, in stripped bytes, with section collection on. Each budget is about 10\% above the baseline, so a failure means that the linked cost of a feature grew beyond noise.
+
+\begin{apatable}{Size Budgets and Latest Measurements in Stripped Bytes}{tab:sizes}
+  \begin{tabular}{@{}lCCC@{}}
+    \toprule
+    \stubhead{Probe} & Budget & Latest & Of budget \\
+    \midrule
+    \cd{size_layout} & 16,000 & 14,464 & 90\% \\
+    \cd{size_canvas_rect} & 26,000 & 18,720 & 72\% \\
+    \cd{size_ui_geometry} & 16,000 & 14,616 & 91\% \\
+    \cd{size_ui_toggle} & 1,040,000 & 948,920 & 91\% \\
+    \cd{size_ui_all_widgets} & 1,080,000 & 977,632 & 91\% \\
+    \cd{size_gpu_renderer} & 55,000 & 48,072 & 87\% \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{Latest values are from the text-out-of-canvas measurement (\cd{size_canvas_rect}, the toolkit rows) and the tidy phase (\cd{size_gpu_renderer}) of 2026-12-19. Budgets are per machine; re-baseline deliberately and record it in \cd{docs/PERFORMANCE.md}.}
+\end{apatable}
+
+The renderer probe is the instructive one. When the atlas text pipeline left the gpu target in the tidy phase, the probe fell from 72,744 to 48,072 bytes, and its budget returned to 55,000. Its budget had been 80,000 bytes while the text pipeline was inside it.
+
+\section{Measuring Performance}
+There is no timing gate in the tests. A performance change must record a measurement before and after the change, or state that none exists, and must not infer a speedup. What to record is fixed: the commit and build type, the machine and driver, the compiler and flags, the scene, the timings, and whether the run was headless or on a real surface. The benchmark is described in Chapter~\ref{ch:performance}.
+
+\section{Committing}
+Commits in the repository go through the wrapper \cd{./git_wrapper} and never through plain \cd{git commit} or \cd{git push}; plain \cd{git} is allowed for reading. The command \cd{save} stages, commits, and pushes, and the command \cd{commit} only commits. Both stage everything first, so the status must be reviewed before either is run. A change that spans the engine and the shell is one commit.

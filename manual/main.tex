@@ -1,0 +1,66 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\DocumentMetadata{lang=en, pdfstandard=ua-2, tagging=on}
+\documentclass[mode=long,lang=en]{apa7x}
+\addbibresource{refs.bib}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric}
+\emergencystretch=3em
+
+% \cd{vk_canvas_gpu}: code in typewriter type, no escaping of underscores, with break
+% opportunities after underscores and slashes so long target names never overflow.
+\ExplSyntaxOn
+\cs_new:Npn \__cd_char:n #1
+  {
+    #1
+    \str_case:nn {#1} { { _ } { \hskip 0pt \relax } { / } { \hskip 0pt \relax } { : } { \hskip 0pt \relax } { ( } { \hskip 0pt \relax } { , } { \hskip 0pt \relax } }
+  }
+\NewDocumentCommand \cd { m }
+  { \texttt { \str_map_function:nN {#1} \__cd_char:n } }
+\ExplSyntaxOff
+
+% Print dates as ISO 8601 (YYYY-MM-DD), as written in \duedate, instead of the class's localized form.
+\makeatletter
+\def\apax@formatdate#1{#1}
+\makeatother
+
+\title{Vk\_Canvas Engine Manual}
+\shorttitle{Vk\_Canvas Engine Manual}
+\author{Minervarr}
+\affiliation{Vk\_Canvas project}
+\documenttype{Technical Report}
+\submissionnote{Reference manual for the Vulkan canvas engine and its toolkit}
+\duedate{2026-12-19}
+\keywords{Vulkan, canvas engine, text rendering, signed distance fields, render on demand, user interface toolkit}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+Vk\_Canvas is a Vulkan canvas framework that lets an application be written once and run as a native program on Windows, on Linux with Wayland, and on Android. After the refactor completed on 2026-12-19, it is a set of small libraries with one responsibility each: three CPU-only value libraries for geometry, color, and paint; a base, a shape emitter, and a Vulkan renderer; a separate text library over a sibling font engine; an optional widget toolkit; and an application shell that draws a frame only when something asked for one. This manual describes the framework as it is after that refactor. It gives the target graph and the rules that a script enforces, the CMake recipes for shapes only, shapes with text, and the full toolkit, and a chapter that chooses among the three text paths for human and machine readers. It also covers color and paint, render on demand with the measured idle numbers, the one-device relationship with the compute library, the audit pipeline, the benchmark and its one hot spot, and a migration guide from the old programming interface.
+\end{abstract}
+\tableofcontents
+\listoftables
+\listoffigures
+
+\include{chapters/01-introduction}
+\include{chapters/02-architecture}
+\include{chapters/03-modules}
+\include{chapters/04-consuming}
+\include{chapters/05-text-paths}
+\include{chapters/06-color-and-paint}
+\include{chapters/07-render-on-demand}
+\include{chapters/08-compute-interop}
+\include{chapters/09-testing-and-audit}
+\include{chapters/10-reliability-and-decisions}
+\include{chapters/11-rendering}
+\include{chapters/12-performance-and-size}
+\include{chapters/13-migration}
+\include{chapters/14-capture-and-roadmap}
+
+\printreferences
+
+\appendix
+\input{chapters/appendix-modules}
+\input{chapters/appendix-changelog}
+\input{chapters/appendix-test-catalogue}
+\input{chapters/appendix-formal-verification}
+\end{document}

@@ -1,0 +1,47 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\section{Changelog of 2026-12-19}\label{app:changelog}
+Table~\ref{tab:changelog} condenses the entries of \cd{CHANGELOG.tex} for 2026-12-19, in the order in which the work was done. The changelog itself, not this table, is the authority, and the migration rows that each entry produced are in Chapter~\ref{ch:migration}.
+
+\stepcounter{LT@tables}\begin{apalongtable}{@{}L{1.5in}L{2.4in}L{1.6in}@{}}{Changelog Entries of 2026-12-19}{tab:changelog}
+  \toprule
+  \stubhead{Entry} & Subject & Summary \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  P1.1 & Upstreamed from two consumers & \cd{fillPolygons} with non-zero winding and clipping; draw-group ids; ordered coverage shader with adaptive four-by-four antialiasing; \cd{useFrontShapes}; winding capacity per cell 256 to 1,024; leak-sanitizer suppressions for the system bus library. \\
+  P1.3 & Canvas-owned shaders and seams & Composite, tiling, and coverage shaders moved into the framework; own asset reader and \cd{VfeAssets}; shader CMake without hard-coded SDK paths; cache variables for paths; development targets renamed. \\
+  P2 & Color, paint, geometry & \cd{vce_geom}, \cd{vce_color}, \cd{vce_paint}; one palette; paint and stroke overloads on the canvas; record layouts pinned; 27 to 29 unit tests. \\
+  P3 & Font engine split and text cut & \cd{font_core} and \cd{font_gpu}; the curve rasterizer, text renderer, and stroke glyphs erased; \cd{vfe::OutlineCache}; engine tests registered as \cd{vfe_*}. \\
+  P1.5b & Three text paths & Per-frame curve text erased; honest names with deprecated aliases; Exact path; \cd{textTransformed}; automatic bake of missing sizes; kerning in the cache; tests 36 to 38. \\
+  P1.5c & Render on demand & \cd{FrameScheduler}; \cd{Host::requestFrame}; Wayland idle without timeout; FIFO default; Windows demonstration blocks in \cd{GetMessageW}; the idle sample. \\
+  P1.6 & Text out of the canvas & \cd{vk_canvas_text}; \cd{TextCanvas::of}; the attachment slot and emitter seam; \cd{ImageTone}; draw links only base and paint; migration table; draw archive 97,288 to 42,060 bytes. \\
+  P1.7 & Font engine detached & \cd{FONT_ENGINE_DIR}; \cd{VCE_WITH_TEXT}; the nested submodule removed; configuration stops with a clear message when the engine is missing. \\
+  P1.8 & Tidy, breaking & The pass seam; atlas pipeline to the text target; Vulkan out of \cd{renderer.hh} and \cd{platform.hh}; \cd{vce_log.hh}; capture without Wayland; one \cd{vk_util.hh}; \cd{wayland_display.cc} split; \cd{wip/} pruned; \cd{vk_canvas_core} deprecated; renderer probe 72,744 to 48,072 bytes; 40 tests. \\
+  P1.9 & File organization & The whole layering encoded in \cd{LAYER_GRAPH} and \cd{TARGET_LINK_RULES}; two stale copies removed; architecture and module documents brought up to date. \\
+  P1.10 & Compute relationship & ADR 0011; \cd{deviceInterop()}; the consumer-side interop test; the import refused today. \\
+  P1.11 & Measured improvements & \cd{canvas_bench}; three reviewed costs measured, none above the 5\% bar; the polygon map found to cost about 174 ms. \\
+\end{apalongtable}
+
+\section{Changelog of 2026-12-24}\label{app:changelog-1224}
+Table~\ref{tab:changelog-1224} condenses the entries of \cd{CHANGELOG.tex} for 2026-12-24, which came after the manual was written. The changelog itself is the authority, and the test list is in Appendix~\ref{app:testcat}.
+
+\stepcounter{LT@tables}\begin{apalongtable}{@{}L{1.7in}L{3.9in}@{}}{Changelog Entries of 2026-12-24}{tab:changelog-1224}
+  \toprule
+  \stubhead{Subject} & Summary \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  Three shared checkouts & The canvas, \cd{vulkan_font_engine}, and \cd{vk_compute} live once, side by side, and no app carries its own copy. \cd{FONT_ENGINE_DIR}, \cd{VK_CANVAS_DIR}, and \cd{VKC_DIR} default to the siblings. The application shell lives inside the canvas repository. \\
+  Device features & The Renderer enables \cd{bufferDeviceAddress} and \cd{timelineSemaphore} when the device offers them, also through the KHR extensions on a Vulkan 1.1 instance, and reports it in \cd{DeviceInterop::enabled}. On the Intel UHD, \cd{vkc_interop_test} went from an import refused for lack of timeline semaphores to an import accepted on one device. Pixels of every draw are unchanged. \\
+  16-bit atlas probe & \cd{text_r16_probe} falls back to an unmapped X11 window when the driver has no \cd{VK_EXT_headless_surface} (commit 85aee30). It passes on the RTX 3050 and the Intel UHD, where 316 and 476 of 102,400 pixels differ from the 8-bit atlas, by at most 3 and 2 levels. \\
+  Text interface & \cd{TextCanvas::of} and \cd{textOf}, \cd{RasterFont}, the quads list, \cd{vce::uploadTextAtlas}, and \cd{Renderer::takeTextAtlasBaked}. The distance-field text path was removed on 2026-12-23. \\
+  Tests & CTest registers 54 tests. In the final run (the reference run of Appendix~\ref{app:testcat}, stored as \cd{docs/baseline/ctest\_E2.txt}), 54 passed, none failed, and none was skipped. Appendix~\ref{app:testcat} catalogues them, and \cd{tools/check_test_catalog.py} keeps the list in step. \\
+  Catalogue check & New test \cd{canvas_catalog_check} (\cd{dev/CMakeLists.txt}) runs the script; in an earlier run it failed only because the row of \cd{canvas_lean_proofs} did not exist yet, and the script prints \texttt{test catalogue ok: 54 tests} now. \\
+  Lean proofs & \cd{proofs/VceProofs/Layout.lean} and \cd{AnimatedFloat.lean}: 32 theorems about models of the layout helpers and the animated float, with five findings (docks do not clamp the thickness, \cd{cappedFactor} with a cap below the floor, \cd{set} with a duration of zero or less leaves \cd{value()} stale, a negative \cd{dt} extrapolates, a \cd{referenceHeight} of zero or less is outside the model). Appendix~\ref{app:formal} lists them and what is not proved. \\
+  Proofs test & New test \cd{canvas_lean_proofs} (\cd{sh tools/lean_check.sh}, label \cd{proofs}, skipped with 77 without \cd{lake}): builds the proofs and fails on \cd{sorry} or on an axiom outside \cd{propext}, \cd{Classical.choice}, and \cd{Quot.sound}. It passed in 0.99 s in the final run. \\
+  Test face fallback & The fallback face pointed at a deleted \cd{font.otf} of the font engine, which made the text tests and \cd{canvas_scene_hash} skip. It is now \cd{assets/fonts/latinmodern/lmroman10-regular.otf} (\cd{core/CMakeLists.txt}, \cd{dev/bench/CMakeLists.txt}), and \cd{VCE_BENCH_FONT} is a cache variable. \\
+  Pixel hash re-recorded & \cd{canvas_scene_hash} failed earlier on four of eight scenes on the Intel UHD. Cause proven: with the canvas at e7bb0a0 and the font engine at c7e514a (the state of 2026-12-19) all eight hashes reproduce the stored line, so the harness and the stored values were valid; the engine changed since (T20, T25, T26, T27, T29, and the canvas port). The Intel 1920 by 1080 line of \cd{golden_hashes.txt} was re-recorded (old line in \cd{docs/baseline/golden_hashes_2026-12-19.txt}); the RTX 3050 line (1920 by 1080, run with \cd{--x11} and \cd{VK_LOADER_DRIVERS_SELECT='nvidia*'}) and the Intel 1003 by 611 line (\cd{--res 1003x611}) were re-recorded later the same day after proving each stale and deterministic over three runs (old file in \cd{docs/baseline/golden_hashes_2026-12-24_before_rtx.txt}); all three lines now check as identical. The text engine alone is not separated from the canvas port. \\
+\end{apalongtable}
+

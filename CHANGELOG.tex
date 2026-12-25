@@ -1,0 +1,684 @@
+\documentclass{article}
+\begin{document}
+\section*{Changelog}
+
+\subsection*{Shared checkout and device features (2026-12-24)}
+This repository now sits next to the apps (\texttt{minervarr/Vk\_Canvas\_Lb\_LAW}), together with
+\texttt{vulkan\_font\_engine} and \texttt{vk\_compute}: no app carries its own copy. The Renderer
+enables \texttt{bufferDeviceAddress} and \texttt{timelineSemaphore} when the device offers
+\texttt{VK\_KHR\_buffer\_device\_address} / \texttt{VK\_KHR\_timeline\_semaphore} and reports the feature
+(\texttt{DeviceInterop::enabled} says so); otherwise nothing changes. Measured: \texttt{vkc\_interop\_test} on
+the Intel UHD went from ``import refused: the host device must enable timeline semaphores'' to ``import
+accepted ... one device'', and \texttt{ctest} passes 52/52. Pixels of every draw are unchanged.
+
+\subsection*{Unreleased (MTSDF removed, 2026-12-23; breaking)}
+The distance-field text path (MSDF/MTSDF) is gone from the font engine and from
+this repository, by the author's decision: its edges are approximate and it did
+not meet the fidelity goal. The code stays in git history under the tag
+\texttt{mtsdf-final} in both repositories (\texttt{git show mtsdf-final:...}).
+Text has two paths now: Sharp (\texttt{RasterFont}) and Exact
+(\texttt{OutlineCache}). The pixels of every Sharp draw are unchanged: the
+golden-hash scene (\texttt{canvas\_scene\_hash}, 1920x1080, about 3,400 glyph
+quads) is identical before and after.
+\begin{itemize}
+  \item \textbf{Removed API:} \texttt{TextCanvas::useMsdf}, \texttt{msdfFont},
+        \texttt{quadMsdfRect}; \texttt{TextFont::textMode}, \texttt{TextMode},
+        \texttt{distanceRange}, \texttt{isMtsdf}; the font engine's
+        \texttt{MsdfFont}, \texttt{atlas\_gen} and \texttt{msdf\_readability}.
+  \item \textbf{Renames:} \texttt{useMsdf} $\to$ \texttt{useTextAtlas};
+        \texttt{msdfFont} $\to$ \texttt{textAtlas};
+        \texttt{quadMsdfRect} $\to$ \texttt{quadAtlasRect}.
+  \item \textbf{Shaders:} \texttt{msdf\_vert/frag} $\to$ \texttt{text\_vert/frag}
+        (coverage only). The push block shrank from 32 to 16 bytes
+        (\texttt{screen}, \texttt{scroll}); the atlas size and distance range are
+        gone. A consumer compiles the two from \texttt{\$FONT\_ENGINE\_DIR/shaders\_src}
+        under the new names.
+  \item \textbf{Moving text:} text that rotates or scales continuously used
+        MTSDF. Until the exact-curve GPU path of the font engine exists, use
+        \texttt{textTransformed} with Exact (\texttt{useExactText}); static text
+        stays on Sharp.
+  \item \textbf{Kept:} the font engine's \texttt{tools/min\_text\_size} (and
+        \texttt{app\_shell\_generate\_min\_text\_size}) now builds on FreeType and
+        the engine's own rasterizer; its output on the apps' faces is identical.
+  \item The engine's \texttt{third\_party/msdfgen} submodule is gone; a consumer
+        that listed it in its own build must drop it.
+\end{itemize}
+
+\subsection*{Migration notes found while migrating the consumers (2026-12-19)}
+\begin{itemize}
+  \item \texttt{VfeAssets} lives in \texttt{core/text/font\_assets.hh} (not
+        \texttt{core/draw}). \texttt{RasterFont::open(vfe::AssetReader\&)} does not
+        accept \texttt{host->assetReader()} directly: wrap it in \texttt{VfeAssets}.
+  \item \texttt{composite\_*}, \texttt{tiling} and \texttt{coverage} compile from
+        \texttt{vk\_canvas/shaders\_src}; only \texttt{msdf\_*} and
+        \texttt{glyph\_*} come from the font engine. Fix app shader lists
+        (\texttt{vce\_compile\_slang}, \texttt{vce\_compile\_slang\_stage} for the
+        compute stages).
+  \item \texttt{renderer->msdfReady()} is \texttt{vce::textAtlasReady(renderer)}.
+  \item Add the font engine with its nested submodules
+        (\texttt{git submodule update --init --recursive}: freetype, msdfgen).
+  \item The deprecated \texttt{Canvas(\ldots, font, \ldots)} constructor only
+        warns: build with warnings visible and remove every deprecated call.
+  \item After \texttt{draw()}, \texttt{takeTextAtlasBaked()} means one more frame
+        is owed; \texttt{Host::takeFrameRequest()} must feed the app's redraw flag.
+  \item Behaviour: every \texttt{polygon()} call is its own winding group. A shape
+        with holes (a country with an enclave) must be one
+        \texttt{fillPolygons()} call with all its rings, or the holes fill.
+\end{itemize}
+
+\subsection*{Unreleased (P1.13, overlay coverage and readback; output identical)}
+\begin{itemize}
+  \item \textbf{GPU timing option.} \texttt{Renderer::setGpuTiming()} and
+        \texttt{gpuPassTimes()}: timestamp queries around the overlay tiling, coverage
+        and composite passes (off by default). \texttt{canvas\_bench} gained
+        \texttt{--gpu-timing}, \texttt{--empty-overlay}, \texttt{--readback},
+        \texttt{--hash}/\texttt{--check-hash}/\texttt{--write-hash}, \texttt{--dump-dir}
+        and \texttt{--x11}; CTest \texttt{canvas\_scene\_hash} compares the stored
+        pixel hashes (\texttt{dev/bench/golden\_hashes.txt}).
+  \item \textbf{Overlay compute.} Counter-only clear in \texttt{tiling.slang} instead of two
+        whole-buffer fills, a per-tile-row reach counter, empty-tile early-out and
+        per-pixel-row lists in \texttt{coverage.slang}. Empty overlay frame at 1080p,
+        coverage 24.65 to 2.95~ms (Intel UHD) and 9.12 to 0.31~ms (RTX 3050); tiling
+        3.66 to 0.017~ms; curve UI 9.31 to 6.12~ms (Intel). The 4,800-edge polygon map
+        is 45.3 to 25.9~ms on the RTX 3050 but about 6\% slower on the Intel UHD
+        (169 to 189~ms); see \texttt{docs/PERFORMANCE.md}.
+  \item \textbf{Readback.} \texttt{readbackLastFrame} keeps a host-cached staging buffer,
+        command buffer and fence and no longer calls \texttt{vkDeviceWaitIdle}:
+        4.71 to 4.08~ms idle on the Intel UHD.
+  \item Fixed-point coverage was investigated and not adopted (cross-GPU differences
+        exist without any winding accumulation); numbers in \texttt{docs/PERFORMANCE.md}.
+\end{itemize}
+
+\subsection*{Unreleased (P1.8, tidy; breaking)}
+Refactor phase 6. Vulkan leaves the public headers, the text pipeline leaves
+\texttt{vk\_canvas\_gpu}, and the leftovers of phases 3 to 5 are removed.
+\begin{itemize}
+  \item \textbf{Breaking: the atlas text pipeline moved to \texttt{vk\_canvas\_text}.}
+        \texttt{vk\_canvas\_gpu} now includes no font header and links no font
+        library; \texttt{renderer\_text.cc}/\texttt{renderer\_text\_pipeline.cc} became
+        \texttt{core/text/text\_atlas\_upload.cc} and \texttt{text\_atlas\_pipeline.cc}
+        (class \texttt{vce::TextAtlasPass}). The \texttt{VCE\_NO\_TEXT} define and
+        \texttt{renderer\_text\_stub.cc} are gone; the shapes-only build
+        (\texttt{-DVCE\_WITH\_TEXT=OFF}) simply does not build the text target.
+  \item \textbf{The pass seam.} \texttt{core/gpu/renderer\_vk.hh} declares
+        \texttt{vce::vk::RenderPassHook} (\texttt{attach}, \texttt{detach},
+        \texttt{beginDraw}, \texttt{upload}, \texttt{hasWork}, \texttt{record},
+        \texttt{takeRedraw}) and \texttt{vce::vk::PassHost} (device, queue, pool,
+        the render pass to record into: the UI pass or the sRGB second pass, and
+        whether it blends in linear light). One hook per Renderer:
+        \texttt{vce::vk::setRenderPassHook(renderer, hook)}. \texttt{draw()} calls
+        it inside the UI pass and inside the sRGB second pass. The \texttt{draw()}
+        parameter \texttt{msdfQuads} is renamed \texttt{textQuads} (same position,
+        same meaning: the payload handed to the hook).
+  \item \textbf{Migration (text).}
+        \begin{tabular}{@{}ll@{}}
+        \texttt{renderer.uploadTextAtlas(font)} & \texttt{vce::uploadTextAtlas(renderer, font)} (\texttt{text\_atlas.hh}) \\
+        \texttt{renderer.msdfReady()} & \texttt{vce::textAtlasReady(renderer)} \\
+        \texttt{renderer.msdfAtlasImage/Layers/Generation()} & \texttt{vce::textAtlasImage/Layers/Generation(renderer)} (\texttt{text\_atlas\_vk.hh}) \\
+        \texttt{renderer.initMsdf(font)} & removed (it was a deprecated alias) \\
+        \texttt{renderer.takeTextAtlasBaked()} & unchanged \\
+        \end{tabular}
+  \item \textbf{Breaking: \texttt{renderer.hh} and \texttt{platform.hh} include no
+        Vulkan.} \texttt{Renderer} was already a Pimpl; its header now forward
+        declares \texttt{AHardwareBuffer} and returns \texttt{GpuType} (same values as
+        \texttt{VkPhysicalDeviceType}) from \texttt{deviceType()}. Raw handles
+        moved to the interop header \texttt{renderer\_vk.hh}:
+        \texttt{vkDevice()}, \texttt{vkPhysicalDevice()}, \texttt{vkCommandPool()},
+        \texttt{vkQueue()} became \texttt{vce::vk::device/physicalDevice/commandPool/queue(renderer)};
+        \texttt{set\_external\_colour(...)} became \texttt{vce::vk::setExternalColour(renderer, ...)}.
+        \texttt{SurfaceProvider} now speaks opaque handles:
+        \texttt{VceSurface create(VceInstance)} and \texttt{SurfaceExtent extent()}
+        (was \texttt{VkSurfaceKHR create(VkInstance)} and \texttt{VkExtent2D}); convert
+        with \texttt{vce::vk::toVk/fromVk/toVkSurface}. \texttt{DeviceCaps::max\_storage\_buffer\_range}
+        is \texttt{uint64\_t}. The Android, Win32, Wayland and headless providers are updated
+        (the Android and Win32 ones were not compiled here).
+  \item \textbf{Breaking: \texttt{core/base/log.hh} is \texttt{vce\_log.hh}.} The font
+        engine keeps its own \texttt{log.hh} (\texttt{VFE\_*}); the two names
+        collided on one include path. \texttt{check\_deps.py} now rejects an
+        include of \texttt{log.hh} anywhere in the framework.
+  \item \textbf{Capture without Wayland.} \texttt{vk\_canvas\_capture} links
+        \texttt{vk\_canvas\_engine} only. It reads shaders from
+        \texttt{CaptureConfig::assets\_dir} (default \texttt{<exe dir>/assets}) and takes
+        the frame from \texttt{--frame} or \texttt{CaptureConfig::default\_frame\_w/h}
+        (1280x720); it no longer queries a monitor. New test \texttt{capture\_smoke\_test}.
+  \item \textbf{Demos.} The Android and Windows platform demos draw no text (they
+        shipped no font, so text asserted in Debug); they draw an accent bar instead.
+  \item \textbf{Duplicates.} One \texttt{core/gpu/vk\_util.hh} (\texttt{findMemoryType},
+        \texttt{createShaderModule}, \texttt{loadShaderModule}) replaces four
+        memory-type copies and five shader-module loaders. \texttt{stb\_image\_write.h}
+        moved to \texttt{first\_party/img\_decode\_kit/core/} next to \texttt{stb\_image.h}.
+  \item \textbf{Split.} \texttt{platform/linux/wayland\_display.cc} (972 lines) gave
+        its pointer, keyboard and key-repeat code to \texttt{wayland\_input.cc}; no
+        behaviour change. \texttt{app\_shell/os/android\_host.cc} (815 lines) is the
+        only other file over 800 and was left (Android-only, not buildable here).
+  \item \textbf{\texttt{wip/} pruned.} Deleted: \texttt{canvas\_host.*},
+        \texttt{vulkan\_state.*}, \texttt{compute\_context.*}, \texttt{text\_editor.*},
+        \texttt{font\_weight.hh} (reasons in \texttt{wip/README.md}; the code is in git
+        history). Kept and documented: \texttt{archive.*}.
+  \item \textbf{Deprecated: \texttt{vk\_canvas\_core}.} It stays one release as an
+        INTERFACE alias and prints a CMake deprecation message for every target that
+        links it. Replacement link sets:
+        \begin{tabular}{@{}ll@{}}
+        shapes and GPU only & \texttt{vk\_canvas\_engine} \\
+        plus text & \texttt{vk\_canvas\_engine vk\_canvas\_text} \\
+        plus the widget toolkit & \texttt{vk\_canvas\_engine vk\_canvas\_text vk\_canvas\_ui} \\
+        \end{tabular}
+        All targets in this repository (platform demos, Wayland backend, capture,
+        tests) already use the new sets.
+  \item \textbf{Repository hygiene.} \texttt{platform/android/compile\_commands.json}
+        (stale \texttt{/home/nava} paths, generated by \texttt{create\_cmakeJSON.sh}) is no longer
+        tracked and is in \texttt{.gitignore}.
+  \item \textbf{Checks.} \texttt{check\_deps.py}: gpu is font-free; \texttt{renderer.hh} and
+        \texttt{platform.hh} must not include Vulkan; no \texttt{log.hh}. 40 tests. Size:
+        \texttt{size\_gpu\_renderer} 72{,}744 to 48{,}072 B (budget back to 55{,}000);
+        see \texttt{docs/PERFORMANCE.md}.
+\end{itemize}
+
+\subsection*{Unreleased (P1.7, font engine detached; breaking)}
+Refactor phase 5. The author's rule: ``erase it completely from vk\_canvas, so
+if I want fonts I clone that engine and wire it with vk\_canvas'', one copy per
+checkout. \texttt{vulkan\_font\_engine} is no longer a submodule of this
+repository.
+\begin{itemize}
+  \item \textbf{Breaking: \texttt{first\_party/vulkan\_font\_engine} is gone.}
+        The nested submodule and its \texttt{.gitmodules} entry are removed;
+        \texttt{first\_party/} keeps only \texttt{img\_decode\_kit}. The engine
+        is its own repository, \texttt{https://github.com/minervarr/vulkan\_font\_engine}
+        (with its FreeType and msdfgen submodules; clone with
+        \texttt{--recurse-submodules}).
+  \item \textbf{One variable: \texttt{FONT\_ENGINE\_DIR}}
+        (\texttt{cmake/VceFontEngine.cmake}). It names the engine checkout and
+        defaults to the sibling \texttt{<vk\_canvas>/../vulkan\_font\_engine}.
+        \texttt{core/}, \texttt{dev/}, \texttt{app\_shell/}
+        (\texttt{app\_shell\_generate\_min\_text\_size}), the tests, the fuzz
+        harnesses and \texttt{tools/audit.sh}, \texttt{tools/size\_report.sh},
+        \texttt{tools/check\_deps.py} (environment variable of the same name)
+        all use it; no \texttt{first\_party/vulkan\_font\_engine} path is left.
+        The Android and Windows platform builds reach the engine through
+        \texttt{core/CMakeLists.txt}, so they take the same variable.
+  \item \textbf{\texttt{VCE\_WITH\_TEXT}} (default \texttt{ON}). \texttt{OFF}
+        builds shapes only: \texttt{vk\_canvas\_text}, \texttt{vk\_canvas\_ui}
+        and the text tests are not created, \texttt{vk\_canvas\_gpu} compiles
+        \texttt{renderer\_text\_stub.cc} (no-ops, \texttt{VCE\_NO\_TEXT}) in
+        place of \texttt{renderer\_text*.cc}, and the engine is never read, so
+        it need not exist. With text requested and no engine at
+        \texttt{FONT\_ENGINE\_DIR}, configure stops with a \texttt{FATAL\_ERROR}
+        naming the variable and the clone URL.
+  \item \textbf{Consumer migration.} (a) Add the engine as your own top-level
+        submodule, for example \texttt{framework/vulkan\_font\_engine}, and
+        configure with \texttt{-DFONT\_ENGINE\_DIR=<that path>}; or (b) clone it
+        beside vk\_canvas and pass nothing. Drop any reference to
+        \texttt{first\_party/vulkan\_font\_engine} (shader directories, include
+        paths, \texttt{git submodule update} scripts). Consumers that never draw
+        text pass \texttt{-DVCE\_WITH\_TEXT=OFF}. The Gradle/Android side needs
+        \texttt{-DFONT\_ENGINE\_DIR=...} in its CMake arguments when the engine
+        is not the sibling.
+  \item The engine's local \texttt{origin} (it pointed at a local path) is set
+        to the GitHub URL; its unpushed commits travelled with the sibling clone.
+\end{itemize}
+
+\subsection*{Unreleased (P1.6, text out of Canvas; breaking)}
+Refactor phase 4. The author's complaint was ``the font engine is inside
+vk\_canvas but not used'': \texttt{Canvas} carried every text path, so every
+shape consumer linked and compiled the font engine. Text is now an explicit
+library that consumers link and call.
+\begin{itemize}
+  \item \textbf{New target \texttt{vk\_canvas\_text}} (\texttt{core/text/}).
+        Links \texttt{vk\_canvas\_draw}, \texttt{vk\_canvas\_gpu},
+        \texttt{font\_core} and \texttt{font\_gpu}. It is the CPU half of text:
+        \texttt{TextCanvas} (\texttt{text\_canvas.hh/cc}), \texttt{text\_util},
+        \texttt{text\_cover.hh}, \texttt{responsive\_text.hh}, the
+        \texttt{VfeAssets} adapter (\texttt{font\_assets.hh}) and the migration
+        header \texttt{text\_compat.hh}.
+  \item \textbf{The GPU text pipeline stays in \texttt{vk\_canvas\_gpu}.}
+        \texttt{renderer\_text.cc} and \texttt{renderer\_text\_pipeline.cc} are
+        the atlas quad pipeline (\texttt{Renderer::uploadTextAtlas}, the
+        glyph-atlas image, the quad VBO), and \texttt{Renderer::draw()} records
+        it inside the frame's render pass and the sRGB second pass. Text sits
+        above gpu, so gpu cannot call into it, and a static archive cannot
+        close that cycle. Moving it needs a pass seam in \texttt{Renderer}; that
+        is phase 6 and is logged in \texttt{docs/REFACTOR\_ROADMAP.tex}. Their
+        API (\texttt{uploadTextAtlas}, \texttt{takeTextAtlasBaked}) is unchanged.
+  \item \textbf{\texttt{Canvas} keeps shapes, images, clip and rotation only.}
+        It no longer includes a font header, links a font target or names a
+        font type. \texttt{vk\_canvas\_draw} now links only
+        \texttt{vk\_canvas\_base} and \texttt{vce\_paint}. The type-2 rounded-box
+        record it borrowed from the font engine's \texttt{curve\_prims.hh} is
+        written by \texttt{canvas.cc} itself (same floats). Shape frames are
+        bit-identical: \texttt{shape\_outline\_probe}, \texttt{gpu\_smoke\_test}
+        and \texttt{canvas\_records\_test} pass unchanged.
+  \item \textbf{Design.} \texttt{TextCanvas} holds a \texttt{Canvas\&} and the
+        font state and emits into the same streams, under the same clip and
+        rotation. \texttt{TextCanvas::of(canvas)} returns the one
+        \texttt{TextCanvas} of a Canvas, creating it on first use; it lives in
+        \texttt{Canvas::attachment()}, an opaque slot draw never reads, so there
+        is one font state per Canvas whoever asks (app, widget, text\_util).
+        A copied \texttt{Canvas} starts with no text state. Canvas gained a small
+        documented emitter seam for layers above it: \texttt{curves()},
+        \texttt{appendCurve()}, \texttt{clipCurvesFrom()}, \texttt{rotate()},
+        \texttt{screenHeight()}, \texttt{attachment()}. The old
+        \texttt{Canvas::appendCurve\_}/\texttt{clipFrom\_}/\texttt{xform\_} were
+        private and are renamed or replaced.
+  \item \textbf{Why not forwarding methods on Canvas.} \texttt{Canvas::text()}
+        defined in \texttt{vk\_canvas\_text} would still be declared in
+        \texttt{canvas.hh}, which would need \texttt{FontStyle}/\texttt{TextFont}
+        and make draw depend on text at link time. Instead
+        \texttt{text\_compat.hh} offers \texttt{textOf(canvas)}, which restores
+        the old call shape with one token (table below).
+  \item \textbf{Tone/HDR state extracted.} The six mutable floats on Canvas are
+        one \texttt{struct ImageTone} (\texttt{exposure}, \texttt{mode},
+        \texttt{white}, \texttt{clipWarn}, \texttt{whiteNits},
+        \texttt{headroom}); \texttt{Canvas::imageTone()} returns it.
+        \texttt{setImageTone}, \texttt{setImageHdr} and \texttt{clearImageTone}
+        are unchanged, as is every \texttt{ImageDraw} byte.
+  \item \textbf{Targets.} \texttt{vk\_canvas\_engine} is still base + draw + gpu
+        and is now shapes only. \texttt{vk\_canvas\_ui} links
+        \texttt{vk\_canvas\_text}. The compatibility umbrella
+        \texttt{vk\_canvas\_core} links \texttt{vk\_canvas\_text} too, so a
+        consumer that linked it keeps linking; new code names
+        \texttt{vk\_canvas\_text}.
+  \item \textbf{ui.} Widget and \texttt{text\_util} signatures still take
+        \texttt{Canvas\&}; they reach the font through
+        \texttt{TextCanvas::of(canvas)}, so \texttt{ui::Context} users change
+        nothing except where they set the font.
+  \item \textbf{Checks.} \texttt{tools/check\_deps.py} knows the text layer:
+        text may include draw and gpu; draw, gpu and everything below must not
+        include text; geom through draw must not include a font-engine header;
+        \texttt{vk\_canvas\_draw} may link only base and paint,
+        \texttt{vk\_canvas\_text} only draw, gpu, \texttt{font\_core} and
+        \texttt{font\_gpu}, and \texttt{vk\_canvas\_ui} must link text.
+        \texttt{text\_api\_test} covers \texttt{textOf} and copy semantics.
+        39 tests, as before. Size budgets are unchanged and all pass
+        (measured against HEAD before the change on the same machine):
+        \texttt{size\_canvas\_rect} is 18{,}720 bytes with section GC either
+        way, and without section GC it fell from 973{,}480 to 35{,}120 because
+        the probe no longer links the font engine; \texttt{libvk\_canvas\_draw.a}
+        fell from 97{,}288 to 42{,}060 bytes (see \texttt{docs/PERFORMANCE.md}).
+  \item \textbf{No-font message} now names the new owner: ``no font set: call
+        TextCanvas::useTextAtlas (Sharp/MTSDF) or TextCanvas::useExactText
+        (offline)''.
+\end{itemize}
+
+\noindent\textbf{Migration table for consumers.} \texttt{tc} is
+\texttt{TextCanvas::of(canvas)} (\texttt{\#include "text\_canvas.hh"}); with
+\texttt{text\_compat.hh} write \texttt{textOf(canvas)} instead. Arguments are
+unchanged in every row.
+\begin{center}
+\begin{tabular}{p{5.6cm}p{7.2cm}}
+\hline
+\textbf{Before (Canvas)} & \textbf{After} \\
+\hline
+\texttt{canvas.useTextAtlas(\&f, \&q)} & \texttt{tc.useTextAtlas(\&f, \&q)} \\
+\texttt{canvas.useExactText(\&cache, face)} & \texttt{tc.useExactText(\&cache, face)} \\
+\texttt{canvas.useMsdf(...)} (deprecated) & \texttt{tc.useMsdf(...)} (still deprecated) \\
+\texttt{canvas.text / textRight / textCentered} & \texttt{tc.text / textRight / textCentered} \\
+\texttt{canvas.textTransformed / textStyled} & \texttt{tc.textTransformed / textStyled} \\
+\texttt{canvas.textWidth / textWidthStyled} & \texttt{tc.textWidth / textWidthStyled} \\
+\texttt{canvas.prefixFitStyled} & \texttt{tc.prefixFitStyled} \\
+\texttt{canvas.button(...)} & \texttt{tc.button(...)} (fills with \texttt{canvas.rect}) \\
+\texttt{canvas.quadAtlasRect / quadMsdfRect} & \texttt{tc.quadAtlasRect / quadMsdfRect} \\
+\texttt{canvas.mathGlyph(...)} & \texttt{tc.mathGlyph(...)} \\
+\texttt{canvas.textAtlas() / msdfFont()} & \texttt{tc.textAtlas() / msdfFont()} \\
+\texttt{canvas.occlude(x, y, w, h)} & \texttt{tc.occlude(x, y, w, h)} (atlas quads only, as before) \\
+\texttt{\#include "text\_util.hh"}, \texttt{"responsive\_text.hh"}, \texttt{"text\_cover.hh"}, \texttt{"font\_assets.hh"} & same names; they moved from \texttt{core/draw/} to \texttt{core/text/} (link \texttt{vk\_canvas\_text}) \\
+\texttt{truncateToWidth(canvas, ...)} and the other \texttt{text\_util} functions & unchanged (they take \texttt{Canvas\&}) \\
+CMake: \texttt{vk\_canvas\_draw} for text & \texttt{vk\_canvas\_text} \\
+CMake: \texttt{vk\_canvas\_engine} for text & add \texttt{vk\_canvas\_text} (or keep \texttt{vk\_canvas\_core}) \\
+\texttt{\#include "canvas.hh"} gave \texttt{FontStyle} & include \texttt{text\_font.hh} or \texttt{text\_canvas.hh} \\
+\texttt{Canvas} private tone floats & \texttt{Canvas::imageTone()} / \texttt{ImageTone} \\
+\hline
+\end{tabular}
+\end{center}
+\noindent Mechanical rewrite: the \texttt{sed} line in \texttt{text\_compat.hh}.
+Breaking and not shimmed: the \texttt{Canvas} members above are gone (a
+forwarder would make draw depend on text); \texttt{canvas.hh} no longer
+forward-declares \texttt{TextFont}, \texttt{FontStyle} or
+\texttt{vfe::OutlineCache}; \texttt{vk\_canvas\_draw} no longer carries the font
+engine's include path or link line, so code that reached \texttt{utf8.hh},
+\texttt{msdf.hh} and the like through it must link \texttt{vk\_canvas\_text}
+(or \texttt{font\_core}).
+
+\subsection*{Unreleased (P1.5c, render on demand; behaviour change)}
+Author's requirement (2026-12-19): ``My GPU was burning\ldots{} I don't want
+that on any option.'' Live apps now draw \textbf{only when something asked for
+a frame}; an untouched window costs no CPU and no GPU. This was measured, not
+assumed: see ``Render on demand (2026-12-19)'' in \texttt{docs/PERFORMANCE.md}.
+\begin{itemize}
+  \item \textbf{Behaviour change: the Wayland host no longer wakes four times a
+        second when idle.} \texttt{Host::pump(false)} blocked in
+        \texttt{poll()} with a 250~ms timeout; it now blocks with no timeout
+        (Win32 and Android already did). Anything that relied on that periodic
+        wake-up to notice a change must call \texttt{Host::requestFrame()} or
+        \texttt{postAppEvent()} instead.
+  \item \textbf{New: \texttt{app\_shell/frame\_scheduler.hh}.} \texttt{FrameScheduler}
+        is the pure state machine of the contract: \texttt{requestFrame()},
+        \texttt{requestAnimationFrame()}, \texttt{noteTextAtlasBaked()},
+        \texttt{haveWork()} (pass it to \texttt{pump()}), \texttt{takeFrame()},
+        \texttt{endFrame(animating, atlasBaked)}, \texttt{framesTaken()}.
+        No event means no frame; input means one frame; an animation draws
+        frames until \texttt{endFrame(false)}; a text bake schedules exactly one
+        extra frame. Tested by \texttt{frame\_scheduler\_test}.
+  \item \textbf{New on \texttt{Host}:} \texttt{requestFrame()} (any thread; wakes a
+        blocked \texttt{pump()}), \texttt{takeFrameRequest()} and the protected
+        \texttt{markFrameWanted()} / \texttt{wakeLoop()}. The hosts report a
+        wanted frame for input, resize, expose, timer ticks,
+        \texttt{postAppEvent()} and \texttt{invalidate()}. \texttt{wakeLoop()} is
+        the \texttt{FrameWaker} seam of \texttt{core/gpu/platform.hh}:
+        the Wayland eventfd, the Android looper eventfd, a Win32
+        \texttt{WM\_NULL}. \texttt{wakeLoop()} is defaulted, so an out-of-tree
+        \texttt{Host} still compiles (it then cannot be woken by
+        \texttt{requestFrame()} from another thread). \texttt{invalidate()} now
+        implies \texttt{requestFrame()} on every host (it was a no-op on
+        Wayland and Android).
+  \item \textbf{How to opt into continuous rendering.}
+        \texttt{FrameScheduler::setContinuous(true)} makes \texttt{haveWork()}
+        and \texttt{takeFrame()} always true. It is never the default and is for
+        apps that really change every frame (a game, a live video preview).
+Frames are paced to the display, see the next item.
+  \item \textbf{Behaviour change: FIFO is now the default present mode.}
+        \texttt{Renderer}'s default \texttt{PresentPolicy} is \texttt{Vsync}
+        (FIFO) instead of \texttt{Latency} (MAILBOX), on every platform, so an
+        animation or a continuous loop runs at the monitor refresh rate instead
+        of thousands of frames per second. Measured: a continuous loop dropped
+        from 72281 to 3486 frames in 30 s (120~Hz monitor) and from 16\% to 2.2\% of a
+        core. To get the old behaviour pass \texttt{PresentPolicy::Latency}
+        explicitly (unthrottled; the caller owns the cost). Caveat: with FIFO a
+        hidden or occluded window whose compositor withholds frame callbacks
+        can block inside \texttt{draw()} while it animates.
+  \item \textbf{Demos.} \texttt{platform/windows/main.cc} drew every loop
+        iteration (\texttt{PeekMessage} then \texttt{draw}); it now blocks in
+        \texttt{GetMessageW} and draws once per message batch. New
+        \texttt{app\_shell/os/idle\_sample.cc} (target \texttt{idle\_sample}
+        in the dev tree) is the Wayland sample and measurement tool.
+        \texttt{platform/linux/README.md}'s loop shape blocks with
+        \texttt{dispatch(-1)}.
+  \item \textbf{Rule (also in \texttt{CLAUDE.md}):} never render continuously to
+        animate static content; request frames.
+\end{itemize}
+
+\subsection*{Unreleased (P1.5b, three text paths; breaking)}
+Author's decision (2026-12-19): text has exactly three paths. \textbf{Sharp}
+(default for live apps) is \texttt{RasterFont}: one quad per glyph per frame,
+baked once per size. \textbf{MTSDF} (live text that rotates, zooms, animates or
+sits on a 3D surface) is the \texttt{MsdfFont} atlas, also one quad per glyph.
+\textbf{Exact} (offline export only, never a live mode) is
+\texttt{vfe::OutlineCache} transformed on the CPU and filled by the ordered
+coverage shader.
+\begin{itemize}
+  \item \textbf{Erased: the per-frame curve text path.}
+        \texttt{Font::emitString}, \texttt{Font::emitGlyph},
+        \texttt{Font::glyphAdvance} and \texttt{Font::stringWidth} are gone
+        (\texttt{struct Font} keeps only \texttt{load}/\texttt{loadFromMemory}/\texttt{destroy};
+        last present at font engine \texttt{5f6d642}), and with them
+        \texttt{Canvas::useFont(const Font*)} and the \texttt{Font*} constructor
+        argument. The no-font message is now
+        \texttt{no font set: call Canvas::useTextAtlas (Sharp/MTSDF) or
+        Canvas::useExactText (offline)}; Debug still asserts, Release draws
+        nothing and logs once.
+  \item \textbf{Constructor.} \texttt{Canvas(out, w, h, insetT, insetB, insetL,
+        insetR)} is the constructor. The old eight-argument form with a
+        \texttt{const Font*} stays as a \texttt{[[deprecated]]} overload that
+        ignores the pointer (Debug asserts it is null). Delete the
+        \texttt{nullptr} argument.
+  \item \textbf{Honest names} (old names remain as inline
+        \texttt{[[deprecated]]} aliases, to be removed later). See the
+        migration table below.
+  \item \textbf{New: Exact path in \texttt{Canvas}.}
+        \texttt{useExactText(const vfe::OutlineCache*, vfe::FaceId)} routes
+        \texttt{text}, \texttt{textRight}, \texttt{textCentered}, \texttt{button}
+        labels and \texttt{textWidth} through the outline cache (advances and
+        GPOS kerning from the cache, so widths match the atlas paths within
+        0.5\,px per glyph). Glyphs are emitted as winding-fill records (types
+        4/5/6) with one non-zero draw group per call. It is heavy per frame by
+        design, wins over \texttt{useTextAtlas} when set, and is never selected
+        implicitly. The clip is honoured per glyph; \texttt{occlude()} does not
+        see these records; one face, Roman only.
+  \item \textbf{New: \texttt{Canvas::textTransformed(str, x, y, size, radians,
+        color)}}, text rotated clockwise about the top-left anchor
+        \texttt{(x, y)}; works on all three paths. Chosen over a text-transform
+        setter because it cannot leak state into later calls and the pivot is
+        the anchor the caller already names. Rotation only (no shear).
+  \item \textbf{New: \texttt{OutlineCache::kernEm(face, prevCp, cp)}} (GPOS pair
+        kerning, parsed once per face); \texttt{get}, \texttt{advance} and
+        \texttt{transform} are now \texttt{const} (the cache is a mutex-guarded
+        memo), so a consumer holds a \texttt{const OutlineCache*}.
+  \item \textbf{Automatic bake of missing sizes.} \texttt{TextFont} gained
+        \texttt{virtual bool hasPendingBakes() const} and
+        \texttt{virtual int bakePending()} (defaults: false / 0; \texttt{RasterFont}
+        reports its recorded misses unless \texttt{useGpuBake} is on).
+        \texttt{Renderer::uploadTextAtlas(TextFont\&)} (the non-const overload)
+        remembers the font and \texttt{draw()} bakes pending misses and
+        re-uploads the changed pages before recording: a new size appears on the
+        next frame with no host code, and a frame with no misses pays one
+        virtual call. \texttt{Renderer::takeTextAtlasBaked()} tells an
+        event-driven host to schedule that one more frame. The
+        \texttt{const TextFont\&} overload does not bake, and the font passed to
+        the non-const overload must outlive later \texttt{draw()} calls.
+        Hosts that call \texttt{ensureGlyphs()}/\texttt{bakeMisses()} themselves
+        keep working.
+  \item \textbf{Tests} (36 to 38 CTest entries): \texttt{text\_paths\_test}
+        (equal advances and kerned widths across Sharp/MTSDF/Exact; Exact
+        ``H'' at 90\textdegree{} equals the rotated box; skips with exit 77
+        without a font) and \texttt{text\_api\_test} (fork death test of the
+        no-font assert and its message; deprecated aliases compile and work).
+        \texttt{gpu\_smoke\_test} now also draws an unbaked size and checks the
+        automatic bake; \texttt{outline\_cache\_test} checks kerning.
+\end{itemize}
+
+\noindent\textbf{Migration table (old $\rightarrow$ new).}
+\begin{center}
+\begin{tabular}{p{6.2cm}p{7.6cm}}
+\hline
+\textbf{Old} & \textbf{New} \\
+\hline
+\texttt{Canvas::useMsdf(font, \&quads)} & \texttt{Canvas::useTextAtlas(font, \&quads)} (deprecated alias kept) \\
+\texttt{Renderer::initMsdf(const TextFont\&)} & \texttt{Renderer::uploadTextAtlas(font)}; pass a non-const font to get automatic baking (alias kept) \\
+\texttt{Canvas::msdfFont()} & \texttt{Canvas::textAtlas()} (alias kept) \\
+\texttt{Canvas::quadMsdfRect(...)} & \texttt{Canvas::quadAtlasRect(...)} (alias kept) \\
+\texttt{Canvas::emitTextMsdf\_} (private) & \texttt{Canvas::emitTextAtlas\_} \\
+\texttt{Canvas::useFont(const Font*)} & removed: \texttt{useTextAtlas} (live) or \texttt{useExactText} (offline) \\
+\texttt{Canvas(out, w, h, nullptr, ...)} & \texttt{Canvas(out, w, h, insetT, insetB, insetL, insetR)} (old form deprecated) \\
+\texttt{Font::emitString/emitGlyph/glyphAdvance/stringWidth} & removed: \texttt{vfe::OutlineCache} for Exact \\
+host loop: \texttt{if (font.hasMisses()) \{ font.bakeMisses(); initMsdf(font); \}} & delete it; \texttt{uploadTextAtlas(font)} once, \texttt{draw()} does the rest \\
+\hline
+\end{tabular}
+\end{center}
+
+\subsection*{Unreleased (P3, font engine split and text cut; breaking)}
+\begin{itemize}
+  \item \textbf{Target split.} \texttt{vk\_font\_core} is now an INTERFACE alias
+        (\textbf{deprecated}) of two static libraries: \texttt{font\_core}
+        (CPU only, no Vulkan: \texttt{font.cc}, \texttt{curve\_prims.cc},
+        \texttt{msdf.cc}, \texttt{gpos\_kern.cc}, \texttt{glyph\_raster.cc},
+        \texttt{raster\_font.cc}, \texttt{outline\_cache.cc}; FreeType PUBLIC,
+        msdfgen PRIVATE) and \texttt{font\_gpu} (\texttt{gpu\_util.cc},
+        \texttt{glyph\_baker.cc}; links \texttt{font\_core} and Vulkan).
+        \texttt{find\_package(Vulkan)} moved to \texttt{font\_gpu}. Consumers that
+        link \texttt{vk\_font\_core} build unchanged; a consumer that included
+        msdfgen headers through it must now link msdfgen itself.
+  \item \textbf{Erased from the font engine} (the code lives in git history; the
+        last commits containing it are font engine \texttt{fbbba57} and
+        framework \texttt{abf315e}, i.e.\ everything before the commit that lands
+        this entry): \texttt{CurveRasterizer} (\texttt{curve\_rasterizer.*}),
+        \texttt{MsdfTextRenderer} (\texttt{msdf\_renderer.*}), and the
+        hand-drawn stroke glyphs of \texttt{glyphs.cc}
+        (\texttt{emitGlyph}, \texttt{emitString}, \texttt{glyphAdvance},
+        \texttt{stringWidth}, \texttt{emitLineSegment}).
+        \texttt{CurveRasterizer::CURVE\_FLOATS} is now
+        \texttt{vfe::kCurveFloats} (\texttt{curve\_record.hh}).
+        \texttt{glyphs.hh/cc} became \texttt{curve\_prims.hh/cc} and keep only
+        \texttt{emitFilledRect}, which \texttt{Canvas} still uses.
+  \item \textbf{Android demo of the font engine retired.} Its CMake entry fails
+        fast with a pointer to this framework's \texttt{platform/android};
+        \texttt{wip/vulkan\_state.*} is annotated as depending on erased classes.
+  \item \textbf{No stroke-glyph fallback.} \texttt{Canvas} with no \texttt{Font}
+        and no MSDF font used to draw hand-made line glyphs. Now Debug logs
+        \texttt{no font set: call Canvas::useFont} and asserts; Release draws
+        nothing and logs once. \texttt{textWidth} with no font returns 0 (logs,
+        never asserts). (\texttt{Canvas::useFont} was removed again in P1.5b.) Tests and
+        probes that drew stroke text now use \texttt{vce\_test::FixedFont}
+        (\texttt{core/tests/fixed\_font.hh}) or a real font.
+  \item \textbf{New: \texttt{vfe::OutlineCache}} (\texttt{outline\_cache.hh}, in
+        \texttt{font\_core}): per-(face, glyph id) outlines in em units with
+        advances, and CPU affine transforms to absolute curve lists. Base of the
+        future ``Exact'' text path (offline export). Test:
+        \texttt{outline\_cache\_test}.
+  \item \textbf{Tests.} The engine's seven \texttt{assert()} tests register with
+        CTest as \texttt{vfe\_*} (they report SKIPPED unless
+        \texttt{VFE\_TEST\_FONTS\_DIR} is set); the dev tree's header check skips
+        \texttt{core/tests/}.
+\end{itemize}
+
+\subsection*{Unreleased (P2, colour, paint, geometry)}
+\begin{itemize}
+  \item \textbf{New CPU-only targets} \texttt{vce\_geom}, \texttt{vce\_color} and
+        \texttt{vce\_paint} (\texttt{core/geom}, \texttt{core/color},
+        \texttt{core/paint}; headers \texttt{vce\_geom.hh}, \texttt{vce\_color.hh},
+        \texttt{vce\_paint.hh}). \texttt{vk\_canvas\_base} links the first two,
+        \texttt{vk\_canvas\_draw} links \texttt{vce\_paint}. Consumers that
+        include \texttt{types.hh} are unaffected; those that list
+        \texttt{core/base} include paths by hand (as \texttt{app\_shell} did)
+        must add \texttt{core/color}, \texttt{core/geom} and \texttt{core/paint}.
+  \item \textbf{One palette.} The stock colours are \texttt{palette::} in
+        \texttt{vce\_color.hh}. \texttt{col::} is now a namespace alias of it
+        (same names, same values), \texttt{ui::Colors}/light theme defaults are
+        built from it, and \texttt{app\_shell/color.hh} gains
+        \texttt{toColorRef}/\texttt{fromColorRef} instead of its own colours.
+  \item \textbf{Moved.} \texttt{Color} and \texttt{Rect} are defined in
+        \texttt{vce\_color.hh}/\texttt{vce\_geom.hh} (\texttt{types.hh}
+        re-exports them). \texttt{OutputEncode} moved from
+        \texttt{output\_target.hh} to \texttt{vce\_color.hh}; the gpu header
+        includes it, so the name and values are unchanged.
+  \item \textbf{Canvas.} New overloads taking \texttt{Paint}/\texttt{Stroke}:
+        \texttt{rect}, \texttt{rectOutline}, \texttt{triangle},
+        \texttt{fillPolygons}, \texttt{segment}, \texttt{polyline}. The
+        \texttt{Color} signatures stay as adapters and output is byte-identical.
+        Gradients on \texttt{rect} are four-corner samples; other shapes take the
+        paint at their centre; only \texttt{Stroke::width} is honoured (caps and
+        joins render round, the default). Tone/HDR image state stays on
+        \texttt{Canvas}.
+  \item \textbf{Record layouts} are unchanged and pinned by
+        \texttt{static\_assert} in \texttt{core/draw/record\_layout.hh}; the
+        canvas, overlay and renderer constants now come from that header.
+  \item \textbf{Tests and checks.} \texttt{color\_test} and \texttt{paint\_test}
+        (27 to 29 unit tests). \texttt{tools/check\_deps.py} inventories the new
+        targets and enforces geom/color $\to$ paint $\to$ base $\to$ draw $\to$
+        gpu, in includes and in \texttt{target\_link\_libraries}.
+\end{itemize}
+
+\subsection*{Unreleased (P1.3, canvas-owned shaders and seams; breaking)}
+\begin{itemize}
+  \item \textbf{Shaders moved.} \texttt{composite\_vert}, \texttt{composite\_frag},
+        \texttt{tiling} and \texttt{coverage} now live in vk\_canvas's
+        \texttt{shaders\_src/} next to \texttt{output\_encode.slang}; the font
+        engine's \texttt{shaders\_src/} keeps only \texttt{msdf\_vert/frag},
+        \texttt{glyph\_area} and \texttt{glyph\_resolve}. The reverse include
+        (composite shader including vk\_canvas's header) is gone, and
+        \texttt{cmake/check\_composite\_pc.cmake} now compares files of one repo.
+        Consumers that compiled these four from
+        \texttt{first\_party/vulkan\_font\_engine/shaders\_src} must point at
+        \texttt{shaders\_src/} instead; the SPIR-V names are unchanged.
+  \item \textbf{AssetReader.} vk\_canvas defines its own global
+        \texttt{AssetReader} (\texttt{core/base/asset\_io.hh}, still reached
+        through \texttt{platform.hh}). The font engine's reader is now
+        \texttt{vfe::AssetReader} (and \texttt{vfe::FileByteReader}). Code that
+        passes a canvas reader to \texttt{MsdfFont}/\texttt{RasterFont} must wrap
+        it: \texttt{VfeAssets fa(assets);} from \texttt{core/draw/font\_assets.hh}.
+        \texttt{FileByteReader} moved to \texttt{app\_shell/os/file\_byte\_reader.hh}
+        (core stays free of \texttt{windows.h}). \texttt{app\_shell} no longer
+        adds the font engine to its include path.
+  \item \textbf{Shader CMake.} \texttt{VceShaders.cmake} and the font engine's
+        \texttt{VfeShaders.cmake} no longer fall back to a hard-coded
+        \texttt{C:/VulkanSDK/...}: \texttt{slangc} comes from \texttt{-DVCE\_SLANGC}
+        / \texttt{-DVFE\_SLANGC}, then \texttt{\$VULKAN\_SDK}, then \texttt{PATH},
+        otherwise configuring stops with a clear error.
+  \item \textbf{CMake paths.} \texttt{core/CMakeLists.txt}: \texttt{FONT\_ENGINE\_DIR},
+        \texttt{IMG\_DECODE\_KIT\_DIR}, \texttt{VCE\_TEST\_FONT\_PRIMARY} and
+        \texttt{VCE\_TEST\_FONT\_FALLBACK} are cache variables defaulting relative
+        to \texttt{CMAKE\_CURRENT\_LIST\_DIR}. The font engine's Android demo takes
+        \texttt{VFE\_CANVAS\_DIR} to build the curve-path shaders.
+  \item Dev superbuild targets renamed: \texttt{compile\_shared\_shaders} and
+        \texttt{compile\_shared\_compute\_shaders} became
+        \texttt{compile\_canvas\_shaders} / \texttt{compile\_canvas\_compute\_shaders};
+        \texttt{compile\_font\_shaders} builds the \texttt{msdf} pair.
+  \item \texttt{docs/REFACTOR\_ROADMAP.tex} added (phase 0 and 1 logged).
+\end{itemize}
+
+\subsection*{Unreleased (P1.1, upstreamed from Manito and interactiveMap)}
+\begin{itemize}
+  \item \texttt{Canvas::fillPolygons}: non-zero winding fill of several contours
+        (holes, concave shapes) with geometric clipping; \texttt{Canvas::polygon}
+        is a single-ring wrapper.
+  \item Draw-group ids (curve record slot 18): the coverage shader composites
+        groups in draw order, so translucent fills stack and one polyline
+        never double-blends at joints.
+  \item Ordered-compositing coverage shader with adaptive $4\times4$ edge
+        antialiasing; new \texttt{edgeGrid} push constant (7 words, C++ and
+        Slang in sync), \texttt{Renderer::setFillGrid}, \texttt{OverlayRasterizer::setEdgeGrid}.
+  \item \texttt{Canvas::useFrontShapes}: SDF primitives routed above the winding
+        overlay; \texttt{clear()} never goes to that layer.
+  \item Winding capacity per tile-row cell raised from 256 to 1024 (host,
+        \texttt{tiling.slang}, \texttt{coverage.slang}, \texttt{coverage\_test}).
+  \item \texttt{WaylandWindow::buffer\_scale()}.
+  \item \texttt{tools/audit.sh}: LeakSanitizer suppressions
+        (\texttt{tools/lsan.supp}, system libdbus only) in the sanitize stage.
+\end{itemize}
+
+\subsection*{Unreleased (P1.9, file organisation)}
+\begin{itemize}
+  \item \texttt{tools/check\_deps.py} now encodes the whole layering in two
+        tables: \texttt{LAYER\_GRAPH} (every layer of core, ui, app\_shell,
+        app\_shell/os, platform backends and the consumers capture, tests, demo,
+        dev, with every allowed include edge) and \texttt{TARGET\_LINK\_RULES}
+        (the exact project targets each CMake target links). Newly enforced:
+        draw does not include input/layout, gpu does not include input/layout,
+        platform backends never include text, ui or app\_shell, the portable
+        shell never includes draw, and every library target's link set.
+  \item Removed two stale copies left from the app\_shell merge
+        (\texttt{app\_shell/USAGE\_gitWrapper.md}, \texttt{app\_shell/create\_cmakeJSON.sh}),
+        both byte-identical to the repository's canonical files. The directory
+        layout already matched the target table of \texttt{REFACTOR\_ROADMAP.tex}.
+  \item \texttt{docs/ARCHITECTURE.md} and \texttt{docs/MODULES.md} updated to the
+        enforced graph and the real file and test counts.
+\end{itemize}
+
+\subsection*{Unreleased (P1.10, vk\_compute relationship)}
+\begin{itemize}
+  \item ADR 0011: vk\_compute stays an independent, optional library;
+        vk\_canvas does not depend on it and never vendors it.
+  \item \texttt{vce::vk::deviceInterop(const Renderer\&)} in \texttt{renderer\_vk.hh}:
+        the instance proc address, handles, queue family and index, API versions
+        and the features the Renderer enabled, for a consumer that maps them onto
+        \texttt{vkc::ExternalDevice}.
+  \item \texttt{dev/vkc\_interop/vkc\_interop\_test}: headless Renderer, import
+        attempt, one trivial kernel; skips (exit 77) without \texttt{VKC\_DIR}
+        or a GPU. Today the import is refused (no timeline semaphores, one
+        queue, Vulkan 1.1 instance) and the kernel runs on vk\_compute's own
+        device; the ADR records why that is acceptable.
+\end{itemize}
+
+\subsection*{Unreleased (P1.11, measured improvements)}
+\begin{itemize}
+  \item \texttt{dev/bench/canvas\_bench}: a representative headless 1080p UI frame
+        (about 1,300 SDF rects, 310 Sharp strings, 7 images, a 4,800-edge polygon
+        map) with p50/p95 for CPU record, \texttt{draw()} and the frame interval;
+        \texttt{--no-map}, \texttt{--static-map}, \texttt{--curve-ui} and
+        \texttt{--assets DIR} select the configuration or A/B a shader build.
+  \item The three reviewed-but-unmeasured costs were measured and none reached
+        the 5\% bar, so no engine code changed: overlay single-buffering 0.3\%,
+        coverage per-pixel sort 4.6\% (curve-path UI only), text measure plus emit
+        walk 0.8\%. Every number, and the finding that a moving polygon map costs
+        about 174 ms per frame on the Intel UHD, is in
+        \texttt{docs/PERFORMANCE.md}.
+\end{itemize}
+\subsection*{2026-12-24T06:44:38Z (text probe, device features, text API)}
+\begin{itemize}
+  \item \texttt{text\_r16\_probe}: \texttt{X11ProbeSurface} fallback (commit 85aee30).
+  \item The Renderer enables \texttt{bufferDeviceAddress} and timeline semaphores
+        when the device offers them (including through the KHR extensions on a
+        Vulkan 1.1 instance) (T31).
+  \item Text API: \texttt{TextCanvas::of} / \texttt{textOf}, \texttt{RasterFont},
+        the quads list, \texttt{vce::uploadTextAtlas} and
+        \texttt{Renderer::takeTextAtlasBaked}.
+\end{itemize}
+\end{document}

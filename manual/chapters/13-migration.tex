@@ -1,0 +1,143 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Migration Guide}\label{ch:migration}
+This chapter is for an application written against the old interface. Every row is derived from the entries of \cd{CHANGELOG.tex} dated 2026-12-19, and the changelog remains the authority if a row here is ever in doubt. The refactor ran in phases, and some rows record two steps, because a name changed twice. Where a deprecated alias exists, the old code still compiles with a warning, and the table says so.
+
+A mechanical first step helps with text: include \cd{text_compat.hh}, and rewrite \cd{canvas.text(...)} as \cd{textOf(canvas).text(...)}. The header contains a one-line \cd{sed} command for this rewrite. After that, work through the tables in order: text (Table~\ref{tab:migtext}), renderer and platform seams (Table~\ref{tab:migrenderer}), values (Table~\ref{tab:migvalue}), build and repository (Table~\ref{tab:migbuild}), and behavior (Table~\ref{tab:migbehavior}).
+
+\section{Text: From Canvas Methods to the Text Canvas}
+In every row below, \cd{tc} stands for \cd{TextCanvas::of(canvas)}, from \cd{text_canvas.hh}, or equivalently \cd{textOf(canvas)}. The arguments are unchanged.
+
+\stepcounter{LT@tables}\begin{apalongtable}{@{}L{2.5in}L{3.0in}@{}}{Text API: Old and New}{tab:migtext}
+  \toprule
+  \stubhead{Old} & New \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cd{canvas.useMsdf(font, &quads)} & \cd{tc.useTextAtlas(font, &quads)}; the old name is a deprecated alias. \\
+  \cd{canvas.useTextAtlas(...)} & \cd{tc.useTextAtlas(...)}. \\
+  \cd{canvas.useExactText(&cache, face)} & \cd{tc.useExactText(&cache, face)}. \\
+  \cd{canvas.useFont(const Font*)} & Removed. Use \cd{useTextAtlas} for live text or \cd{useExactText} for offline export. \\
+  \cd{Canvas(out, w, h, nullptr, insets...)} & \cd{Canvas(out, w, h, insetT, insetB, insetL, insetR)}; delete the \cd{nullptr}. The old form is a deprecated overload that ignores the pointer. \\
+  \cd{canvas.text}, \cd{textRight}, \cd{textCentered} & The same names on \cd{tc}. \\
+  \cd{canvas.textTransformed}, \cd{textStyled} & The same names on \cd{tc}; \cd{textTransformed} is new in this refactor and works on every path. \\
+  \cd{canvas.textWidth}, \cd{textWidthStyled}, \cd{prefixFitStyled} & The same names on \cd{tc}. \\
+  \cd{canvas.button(...)} & \cd{tc.button(...)}, which fills with \cd{canvas.rect}. \\
+  \cd{canvas.quadMsdfRect}, \cd{quadAtlasRect} & \cd{tc.quadAtlasRect}; the old name is a deprecated alias. \\
+  \cd{canvas.mathGlyph(...)} & \cd{tc.mathGlyph(...)}. \\
+  \cd{canvas.msdfFont()}, \cd{canvas.textAtlas()} & \cd{tc.textAtlas()}; \cd{msdfFont()} is a deprecated alias. \\
+  \cd{canvas.occlude(x, y, w, h)} & \cd{tc.occlude(x, y, w, h)}, for atlas quads only, as before. \\
+  \cd{Font::emitString}, \cd{emitGlyph}, \cd{glyphAdvance}, \cd{stringWidth} & Removed with the per-frame curve text path. Use \cd{vfe::OutlineCache} for the Exact path. \\
+  \cd{CurveRasterizer}, \cd{MsdfTextRenderer}, stroke glyphs & Erased from the font engine; the code is in git history. \\
+  Host loop: \cd{if (font.hasMisses()) { font.bakeMisses(); initMsdf(font); }} & Delete it. Call \cd{vce::uploadTextAtlas(renderer, font)} once with a non-const font, and \cd{draw()} bakes the rest. \\
+  \cd{truncateToWidth(canvas, ...)} and the other \cd{text_util} functions & Unchanged; they still take \cd{Canvas&}. \\
+  \cd{#include "text_util.hh"}, \cd{"responsive_text.hh"}, \cd{"text_cover.hh"}, \cd{"font_assets.hh"} & The same names; they moved from \cd{core/draw/} to \cd{core/text/}. \\
+  \cd{#include "canvas.hh"} gave \cd{FontStyle} & Include \cd{text_font.hh} or \cd{text_canvas.hh}. \\
+  Private tone floats of \cd{Canvas} & \cd{Canvas::imageTone()} and the \cd{ImageTone} structure. \\
+\end{apalongtable}
+
+\section{Renderer and Platform Seams}
+\stepcounter{LT@tables}\begin{apalongtable}{@{}L{2.5in}L{3.0in}@{}}{Renderer and Platform Seams: Old and New}{tab:migrenderer}
+  \toprule
+  \stubhead{Old} & New \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cd{renderer.uploadTextAtlas(font)} & \cd{vce::uploadTextAtlas(renderer, font)}, declared in \cd{text_atlas.hh}. \\
+  \cd{renderer.initMsdf(font)} & Removed; it was a deprecated alias of the line above. \\
+  \cd{renderer.msdfReady()} & \cd{vce::textAtlasReady(renderer)}. \\
+  \cd{renderer.msdfAtlasImage()}, \cd{msdfAtlasLayers()}, \cd{msdfAtlasGeneration()} & \cd{vce::textAtlasImage}, \cd{textAtlasLayers}, \cd{textAtlasGeneration} of the renderer, in \cd{text_atlas_vk.hh}. \\
+  \cd{renderer.takeTextAtlasBaked()} & Unchanged. \\
+  \cd{draw(...)} parameter \cd{msdfQuads} & Renamed \cd{textQuads}; same position and meaning. \\
+  \cd{renderer.vkDevice()}, \cd{vkPhysicalDevice()}, \cd{vkCommandPool()}, \cd{vkQueue()} & \cd{vce::vk::device}, \cd{physicalDevice}, \cd{commandPool}, \cd{queue} applied to the renderer, in \cd{renderer_vk.hh}. \\
+  \cd{renderer.set_external_colour(...)} & \cd{vce::vk::setExternalColour(renderer, ...)}. \\
+  \cd{renderer.deviceType()} returned \cd{VkPhysicalDeviceType} & Returns \cd{GpuType}, with the same values. \\
+  \cd{VkSurfaceKHR create(VkInstance)} in a surface provider & \cd{VceSurface create(VceInstance)}; convert with \cd{vce::vk::toVk}, \cd{fromVk}, and \cd{toVkSurface}. \\
+  \cd{VkExtent2D extent()} in a surface provider & \cd{SurfaceExtent extent()}. \\
+  \cd{DeviceCaps::max_storage_buffer_range} & Now \cd{uint64_t}. \\
+  \cd{#include "log.hh"} from the framework & \cd{vce_log.hh}; \cd{log.hh} is rejected by the audit because the font engine has one. \\
+  Passing a canvas \cd{AssetReader} to \cd{MsdfFont} or \cd{RasterFont} & Wrap it: \cd{VfeAssets fa(assets);} from \cd{font_assets.hh}. The font engine's reader is \cd{vfe::AssetReader}. \\
+  \cd{FileByteReader} in the font engine's core & \cd{app_shell/os/file_byte_reader.hh}. \\
+  \cd{CurveRasterizer::CURVE_FLOATS} & \cd{vfe::kCurveFloats} in \cd{curve_record.hh}; the framework uses \cd{record_layout.hh}. \\
+  \cd{glyphs.hh} of the font engine & \cd{curve_prims.hh}, which keeps only \cd{emitFilledRect}. \\
+\end{apalongtable}
+
+\section{Colors, Paint, and Geometry}
+\stepcounter{LT@tables}\begin{apalongtable}{@{}L{2.5in}L{3.0in}@{}}{Value Types: Old and New}{tab:migvalue}
+  \toprule
+  \stubhead{Old} & New \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cd{col::bg}, \cd{col::panel}, and the rest & Still work: \cd{col::} is an alias of \cd{palette::} with the same names and values. \\
+  Private color constants of \cd{ui/} or the shell & \cd{palette::}, \cd{ui::Colors} defaults, and \cd{toColorRef} and \cd{fromColorRef} in \cd{app_shell/color.hh}. \\
+  \cd{OutputEncode} in \cd{output_target.hh} & Defined in \cd{vce_color.hh}; the gpu header includes it, so the name and values are unchanged. \\
+  \cd{rectGradient} overloads & Still available; \cd{rect} with a gradient \cd{Paint} is the new spelling and draws through them. \\
+  A bare stroke thickness & A \cd{Stroke}. Only the width is honored. \\
+  Include paths of \cd{core/base} listed by hand (as the shell did) & Add \cd{core/color}, \cd{core/geom}, and \cd{core/paint}. \\
+\end{apalongtable}
+
+\section{Build and Repository}
+\stepcounter{LT@tables}\begin{apalongtable}{@{}L{2.5in}L{3.0in}@{}}{Build and Repository: Old and New}{tab:migbuild}
+  \toprule
+  \stubhead{Old} & New \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cd{first_party/vulkan_font_engine} (nested submodule) & Removed. Clone the engine beside the framework or add it as your own submodule, and pass \cd{-DFONT_ENGINE_DIR=<path>}. \\
+  A reference to \cd{first_party/vulkan_font_engine} in shader directories, include paths, or submodule scripts & Delete it. \\
+  Link \cd{vk_canvas_core} & Shapes only: \cd{vk_canvas_engine}. Plus text: add \cd{vk_canvas_text}. Plus the toolkit: add \cd{vk_canvas_ui}. The umbrella stays one release and prints a deprecation message. \\
+  Link \cd{vk_canvas_draw} for text & \cd{vk_canvas_text}. \\
+  Link \cd{vk_font_core} & \cd{font_core} for CPU code, \cd{font_gpu} for Vulkan code; \cd{vk_font_core} is a deprecated alias of both. A consumer that included msdfgen headers through it must link msdfgen itself. \\
+  \cd{VCE_NO_TEXT} and the text stub & Gone. Configure with \cd{-DVCE_WITH_TEXT=OFF}; the text target is simply not built. \\
+  Composite, tiling, and coverage shaders compiled from the font engine & Compile them from the framework's \cd{shaders_src/}; the SPIR-V names are unchanged. \\
+  A hard-coded \cd{C:/VulkanSDK/...} fallback & \cd{-DVCE_SLANGC}, then \cd{VULKAN_SDK}, then the \cd{PATH}; otherwise configuration stops. \\
+  \cd{compile_shared_shaders}, \cd{compile_shared_compute_shaders} & \cd{compile_canvas_shaders}, \cd{compile_canvas_compute_shaders}; \cd{compile_font_shaders} builds the \cd{msdf} pair. \\
+  Capture needed Wayland and a monitor & \cd{vk_canvas_capture} links only the engine, reads shaders from \cd{CaptureConfig::assets_dir}, and takes the frame from \cd{--frame}. \\
+  Android and Windows demonstrations drew text & They draw an accent bar; they ship no font. \\
+  \cd{wip/canvas_host}, \cd{vulkan_state}, \cd{compute_context}, \cd{text_editor}, \cd{font_weight.hh} & Deleted; see \cd{wip/README.md} and git history. \\
+  A tracked \cd{compile_commands.json} under \cd{platform/android} & Untracked and ignored. \\
+\end{apalongtable}
+
+\section{Behavior Changes}
+Some changes keep the code compiling and change what it does. They are the easiest to miss.
+\begin{apatable}{Behavior Changes That Compile Unchanged}{tab:migbehavior}
+  \begin{tabular}{@{}L{1.7in}L{1.9in}L{1.9in}@{}}
+    \toprule
+    \stubhead{Area} & Before & After \\
+    \midrule
+    Default present mode & Mailbox (\cd{Latency}), unthrottled & First-in first-out (\cd{Vsync}), paced to the display. Pass \cd{PresentPolicy::Latency} for the old behavior. \\
+    Wayland idle & Woke four times a second & Blocks with no timeout; call \cd{Host::requestFrame()} or \cd{postAppEvent()} to be woken. \\
+    \cd{invalidate()} & A no-op on Wayland and Android & Implies \cd{requestFrame()} on every host. \\
+    Text with no font set & Hand-made stroke glyphs & Debug asserts; Release draws nothing and logs once; width is zero. \\
+    Bake of a missing text size & The host loop baked and re-uploaded & \cd{draw()} bakes it; the glyph shows one frame later. \\
+    \bottomrule
+  \end{tabular}
+\end{apatable}
+
+\section{A Worked Example}
+An old text screen and its migrated form differ in a handful of lines.
+\begin{small}
+\begin{verbatim}
+// before
+canvas.useMsdf(&font, &quads);
+renderer.initMsdf(font);
+if (font.hasMisses()) { font.bakeMisses(); renderer.initMsdf(font); }
+canvas.text("Title", 16, 16, 22, col::text);
+
+// after
+#include "text_canvas.hh"
+#include "text_atlas.hh"
+vce::uploadTextAtlas(renderer, font);        // once, non-const font
+TextCanvas& tc = TextCanvas::of(canvas);
+tc.useTextAtlas(&font, &quads);
+tc.text("Title", 16, 16, 22, palette::text);
+\end{verbatim}
+\end{small}
+The CMake side changes in the same spirit: replace the \cd{vk_canvas_core} link by the three-line set of Chapter~\ref{ch:consuming}.
+
+\section{Removal Schedule}
+The deprecated names are kept for compatibility and are to be removed later: the old text aliases on the canvas and the renderer, the deprecated constructor overload, the \cd{vk_font_core} alias, and \cd{vk_canvas_core}, which is documented to go in the next release. The policy of the project is that a shim lasts one release and is then removed on purpose.

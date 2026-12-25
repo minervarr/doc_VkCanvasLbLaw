@@ -1,0 +1,15 @@
+# LaTeX build output
+build/
+*.aux
+*.log
+*.out
+*.toc
+*.bbl
+*.blg
+*.bcf
+*.run.xml
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+# Lean
+.lake/

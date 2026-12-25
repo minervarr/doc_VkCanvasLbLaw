@@ -1,0 +1,63 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\chapter{Modules}
+The module index is the audit index: it says what exists, what each part depends on, what tests it, and whether it is compiled. The dependency script reports 55 compiled engine sources and 13 compiled shell sources, and the toolkit adds 26 more: 25 in the toolkit target and one in a demonstration target. The engine sources are spread over nine module directories: \cd{geom/}, \cd{color/}, \cd{paint/}, \cd{base/}, \cd{input/}, \cd{layout/}, \cd{draw/}, \cd{text/}, and \cd{gpu/}.
+
+\section{Targets}
+The three value targets, \cd{vce_geom}, \cd{vce_color}, and \cd{vce_paint}, are CPU-only and sit below the base. The base target holds \cd{base/}, \cd{input/}, and \cd{layout/}. The draw target holds \cd{draw/}, the text target holds \cd{text/}, and the gpu target holds \cd{gpu/}. The engine target is the interface that combines base, draw, and gpu for shapes only, and the toolkit is its own target. The option \cd{-DVCE_BUILD_UI=OFF} configures without the toolkit, and \cd{-DVCE_WITH_TEXT=OFF} configures without text and therefore also without the toolkit. Release objects carry function and data sections, and consumers link with section collection, so an unused function inside a linked object is dropped as well.
+
+\section{The Compiled Engine}
+Table~\ref{tab:engine} lists the engine modules, the files that implement them, and the unit test or probe that covers each one. A row that says \enquote{none yet} is an honest statement, and the index keeps it visible.
+
+\begin{apatable}{Compiled Engine Modules and Their Tests}{tab:engine}
+  \begin{tabular}{@{}lL{2.1in}L{2.1in}@{}}
+    \toprule
+    \stubhead{Module} & Main files & Tests \\
+    \midrule
+    Geometry & \cd{geom/vce_geom.hh}, \cd{geom.cc} & \cd{paint_test} \\
+    Color & \cd{color/vce_color.hh}, \cd{color.cc} & \cd{color_test} \\
+    Paint & \cd{paint/vce_paint.hh}, \cd{paint.cc} & \cd{paint_test} \\
+    Value types & \cd{base/types.hh}, \cd{texture.hh} & Header check \\
+    Record layout & \cd{draw/record_layout.hh} & Compile-time assertions \\
+    Platform seam & \cd{gpu/platform.hh} & Header check \\
+    Input & \cd{input/frame_input.*}, \cd{gesture.*} & \cd{frame_input_test}, \cd{gesture_test} \\
+    Layout and animation & \cd{layout/layout.*}, \cd{base/animated_float.*} & \cd{layout_test}, \cd{animated_float_test} \\
+    Text data & \cd{base/text_buffer.*}, \cd{undo_redo.*} & \cd{text_buffer_test}, \cd{undo_redo_test} \\
+    Draw & \cd{draw/canvas.*} & \cd{canvas_records_test} \\
+    Text canvas & \cd{text/text_canvas.*}, \cd{text_compat.hh} & \cd{text_paths_test}, \cd{text_api_test} \\
+    Text atlas pass & \cd{text/text_atlas*.cc} & \cd{gpu_smoke_test}, \cd{text_edge_probe} \\
+    Text helpers & \cd{text/text_util.*}, \cd{text_cover.hh} & \cd{text_cover_test}, \cd{text_fit_test} \\
+    GPU orchestration & \cd{gpu/renderer*.cc} & \cd{gpu_smoke_test}, \cd{renderer_lifecycle_test} \\
+    Checked calls & \cd{gpu/vk_check.hh} & \cd{vk_result_test} \\
+    Overlay rasterizer & \cd{gpu/overlay.*} & GPU probes \\
+    Image layer & \cd{gpu/image_layer.*} & GPU probes \\
+    Output target & \cd{gpu/output_target.*} & \cd{output_target_test} \\
+    Headless surface & \cd{gpu/headless.*} & GPU probes \\
+    Art texture & \cd{gpu/art_texture.*} & None yet \\
+    Capture & \cd{capture/*} & \cd{capture_smoke_test} \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{Paths are relative to \cd{core/}. GPU probes are registered with the \cd{gpu} label and are skipped when no device is available.}
+\end{apatable}
+
+The renderer is the largest part of the engine. Its public header hides its state behind a pointer to an implementation, and its sources are split by concern into device, swapchain, camera, shapes, readback, and interop files. The atlas text pipeline is no longer among them: it moved to the text target as part of the refactor. The overlay rasterizer is the compute path that tiles curves and computes coverage; its large resources are created lazily, and its initialization reports a shader failure instead of aborting.
+
+\section{The Toolkit}
+The toolkit builds as one target that links the text, draw, and base targets. Its sources and headers include no Vulkan and no \cd{gpu/} header, although a final link still carries the Vulkan loader because the font engine does. It is organized around four ideas.
+\begin{itemize}
+  \item A per-frame context binds the theme and the type scale to a persistent state store, and stable identifiers key the state of each widget.
+  \item The theme provides dark and light presets, token overrides, and density, and the type roles carry a size and an overflow policy. The default colors come from the one palette of Chapter~\ref{ch:color}.
+  \item Each widget has its own translation unit, which lets an application that uses one widget link far less code than one that uses all of them.
+  \item Widget geometry is computed by pure functions, so it can be tested without a canvas, a font, or a device.
+\end{itemize}
+Appendix~\ref{app:modules} lists every toolkit module.
+
+\section{Code That Is Not Compiled}
+The directory \cd{wip/} now holds one portable persistence prototype, \cd{archive.*}, of about 75 lines, which no target compiles and which waits for a consumer to decide its fate. The refactor deleted five older prototypes: an Android-only canvas host, an older Android state owner, an unused compute helper, an editor prototype, and a font-weight header. The reasons are in \cd{wip/README.md}, and the code is in git history. Nothing in a compiled directory may include a header from \cd{wip/}.
+
+\section{Platform Backends and the Shell}
+Three backends implement the platform seam. The Linux backend builds the Wayland window and protocol layer and does not compile shaders itself; its input handling lives in a separate file since the pointer, keyboard, and key-repeat code left the display file. The Windows backend uses Win32, builds with a batch file, and compiles shaders through a CMake module. The Android backend uses Gradle and the NDK, and the camera and hardware-buffer path lives in the renderer behind an Android guard. The platform demonstrations for Android and Windows draw no text, because they ship no font.
+
+The application shell is a top-level directory of the same repository. Its portable target links nothing, and each host links one backend. It is documented in its own manual, \cd{app_shell/docs/app_shell.tex}, and it must never learn concepts of an application such as tracks, albums, or playlists. Chapter~\ref{ch:ondemand} describes the one part of it that every application meets, the frame scheduler.
+
+\section{Keeping the Index Current}
+The index is updated whenever a file moves, a target is split, or a test is added. A row is added when a module is added, and a row moves to the unported table when a prototype is quarantined. The row names the test binary that actually covers the module, and the compiled-source count is kept in step with the dependency script.

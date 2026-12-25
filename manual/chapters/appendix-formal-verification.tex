@@ -1,0 +1,104 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\section{Formal Verification}\label{app:formal}
+This appendix lists every theorem that was proved in Lean~4 \parencite{demoura2021lean4} about two small modules of the canvas: the layout helpers and the animated float. The files are \cd{proofs/VceProofs/Layout.lean} and \cd{proofs/VceProofs/AnimatedFloat.lean}, and together they hold 32 theorems. Lean proves a \emph{model} of each formula, written in unbounded integers, and not the C++ itself. Each theorem therefore names the C++ it models and the test that covers the gap between the model and the code. The test \cd{canvas_lean_proofs} (Appendix~\ref{app:testcat}) builds the files and fails on a \cd{sorry} or on an unexpected axiom. A theorem is a statement about a model, so it never replaces a test of the C++.
+
+\subsection{What Is Modelled}
+Table~\ref{tab:formal-files} gives the two files and the C++ each one models.
+
+\begin{apatable}{Lean Files and the C++ Code They Model}{tab:formal-files}
+  \begin{tabular}{@{}L{1.5in}L{2.4in}L{1.7in}@{}}
+    \toprule
+    \stubhead{File} & Models & Gap covered by \\
+    \midrule
+    \cd{Layout.lean} & \cd{clampScroll}, \cd{UiScale::factor}, \cd{UiScale::cappedFactor}, \cd{RowCursor::next}, \cd{ColumnCursor::next} in \cd{core/layout/layout.hh}; the four \cd{dock*} functions and \cd{centerIn} in \cd{core/layout/layout.cc} & \cd{core/tests/layout_test.cc} \\
+    \cd{AnimatedFloat.lean} & \cd{AnimatedFloat::set}, \cd{update}, \cd{isAnimating} in \cd{core/base/animated_float.hh}, \cd{easeLinear} and \cd{easeInOutCubic} in \cd{core/base/animated_float.cc} & \cd{core/tests/animated_float_test.cc} \\
+    \bottomrule
+  \end{tabular}
+  \tablenote{The model uses integers without a bound. A \cd{float} value is replaced by an exact integer, and a division by a relation that avoids it, so the rounding of \cd{float} is outside the model.}
+\end{apatable}
+
+\subsection{Theorems of the Layout Model}
+Table~\ref{tab:formal-layout} lists every theorem of \cd{Layout.lean}. Where the test column says concrete, \cd{layout_test.cc} checks only hand-computed float values of the same function, which is a different kind of evidence from the proof.
+
+\stepcounter{LT@tables}\begin{apalongtable}{@{}L{1.5in}L{2.4in}L{1.6in}@{}}{Theorems of Layout.lean}{tab:formal-layout}
+  \toprule
+  \stubhead{Theorem} & Models, and what is stated & Test \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cd{clampScroll_range} & Models \cd{clampScroll}. The result is in $[0, \max(0, c - v)]$, with no precondition. & Concrete \\
+  \cd{clampScroll_idem} & Models \cd{clampScroll}. Clamping twice gives the same result as once. & Concrete \\
+  \cd{clampScroll_id} & Models \cd{clampScroll}. A scroll already in range is returned unchanged. & ``in range'' \\
+  \cd{clampScroll_fits} & Models \cd{clampScroll}. Content that fits ($c \le v$) gives zero. & ``fits'' \\
+  \cd{factor_floor} & Models \cd{UiScale::factor}. The factor is never below \cd{floorScale}. & 200 px case \\
+  \cd{factor_pos} & Models \cd{UiScale::factor}. With \cd{floorScale} above zero the factor is above zero. & 200 px case \\
+  \cd{factor_eq} & Models \cd{UiScale::factor}. Above the floor it equals the proportional value, uncapped; below, the floor. & Concrete \\
+  \cd{factor_mono} & Models \cd{UiScale::factor}. The factor is monotone in the quotient. & Concrete \\
+  \cd{factor_mono_height} & Models \cd{UiScale::factor}. With an integer division as a model of the quotient and \cd{referenceHeight} above zero, a taller window never gives a smaller factor. Only monotonicity is claimed. & Concrete \\
+  \cd{cappedFactor_le_cap} & Models \cd{cappedFactor}. The result is never above the cap. & \cd{cappedFactor} block \\
+  \cd{cappedFactor_floor} & Models \cd{cappedFactor}. When \cd{floorScale} $\le$ cap, the floor still holds. & ``floor wins'' \\
+  \cd{cappedFactor_eq} & Models \cd{cappedFactor}. When \cd{factor} is at most the cap, the result equals \cd{factor}. & \cd{cappedFactor} block \\
+  \cd{cappedFactor_cap_below_floor} & Models \cd{cappedFactor}. Finding 2 (Section~\ref{sec:formal-findings}). & None \\
+  \cd{dockTop_partition} & Models \cd{dockTop}. For $0 \le t \le h$: the remainder height is not negative, strip and remainder are disjoint, their union is the container point by point, and the areas add up. & Concrete \\
+  \cd{dockBottom_partition} & Models \cd{dockBottom}. The same statement and precondition. & Concrete \\
+  \cd{dockLeft_partition} & Models \cd{dockLeft}. The same statement, with $0 \le t \le w$. & Concrete \\
+  \cd{dockRight_partition} & Models \cd{dockRight}. The same statement, with $0 \le t \le w$. & Concrete \\
+  \cd{dock_area_any} & Models All four docks. The areas add up for any $t$, with no precondition; so a total area alone does not detect a misuse. & None \\
+  \cd{dockTop_overdock_finding} & Models \cd{dockTop}. Finding 1a (Section~\ref{sec:formal-findings}). & None \\
+  \cd{dockTop_negative_finding} & Models \cd{dockTop}. Finding 1b (Section~\ref{sec:formal-findings}). & None \\
+  \cd{centerIn_centered} & Models \cd{centerIn}. The margins on both sides are equal on both axes, and a child that fits lies inside the container. A child that does not fit overflows symmetrically; nothing clamps it. The model uses doubled coordinates because the C++ multiplies by \texttt{0.5f}. & \cd{centerIn} block \\
+  \cd{rowNext_chain} & Models \cd{RowCursor::next}. The next position is $x + w + \mathit{gap}$, and with non-negative width and gap it is not before the end of the first rectangle. \cd{ColumnCursor::next} is the same on $y$ and $h$ and has no separate theorem. & Row and column \\
+\end{apalongtable}
+
+\subsection{Theorems of the Animated Float Model}
+The model does not store a \cd{float}. It keeps an integer $v$ that satisfies the exact relation $\mathit{dur} \cdot v = (\mathit{dur} - e)\cdot \mathit{from} + e \cdot \mathit{to}$ while the animation runs, and $v = \mathit{to}$ once $e \ge \mathit{dur}$. This is \cd{easeLinear} without a division. Table~\ref{tab:formal-anim} lists every theorem of \cd{AnimatedFloat.lean}.
+
+\stepcounter{LT@tables}\begin{apalongtable}{@{}L{1.5in}L{2.4in}L{1.6in}@{}}{Theorems of AnimatedFloat.lean}{tab:formal-anim}
+  \toprule
+  \stubhead{Theorem} & Models, and what is stated & Test \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cd{update_spec} & Models \cd{update}. After \cd{update(dt)} the value satisfies the relation at the new elapsed time. It is the branch structure of the C++ restated, and carries little weight alone. & Midpoint \\
+  \cd{lerp_between} & Models \cd{update}. Helper: for a positive duration and $0 \le e \le \mathit{dur}$, the interpolation lies between \cd{from} and \cd{to}. & None \\
+  \cd{update_no_overshoot} & Models \cd{update}. For $\mathit{dt} \ge 0$ and $e \ge 0$ the value after \cd{update} lies between \cd{from} and \cd{to}. & ``Overshoot must clamp'' \\
+  \cd{update_reaches_target} & Models \cd{update}. Once the new elapsed time is at least the duration, the value is exactly \cd{to}, for every \cd{dt}. & ``fully elapsed'' \\
+  \cd{not_animating_implies_target} & Models \cd{isAnimating}. After \cd{update}, \cd{isAnimating()} false means the value is \cd{to}, so a UI never stops redrawing on a stale value. & Concrete \\
+  \cd{update_monotone} & Models \cd{update}. For a positive duration and $0 \le e_1 \le e_2$ the value moves monotonically toward \cd{to} and never past it. & Concrete \\
+  \cd{set_invariant} & Models \cd{set}. With a positive duration, \cd{set} leaves the value at \cd{from}, which is the current value, so a new \cd{set} restarts from where the animation is. & ``fresh set()'' \\
+  \cd{set_zero_duration_finding} & Models \cd{set}. Finding 3 (Section~\ref{sec:formal-findings}). & None \\
+  \cd{negative_dt_finding} & Models \cd{update}. Finding 4 (Section~\ref{sec:formal-findings}). & None \\
+  \cd{easeInOutCubic_endpoints} & Models \cd{easeInOutCubic}. The endpoints $f(0)=0$ and $f(1)=1$, and $f(1/2)=1/2$, on a scaled model that avoids \cd{std::pow}. The monotonicity and the range of the cubic are not proved. & Endpoint asserts \\
+\end{apalongtable}
+
+\subsection{Findings}\label{sec:formal-findings}
+The proofs turned up five points in which the code does less than its comments suggest. None is fixed by this work; each is a fact about the present code.
+\begin{enumerate}
+  \item \emph{The docks do not clamp the thickness.} \cd{dockTop_overdock_finding} shows that with a container of height 5 and a thickness of 8, the remainder has a negative height and the strip sticks out of the container. \cd{dockTop_negative_finding} shows that a thickness of $-3$ gives a strip of negative height and a remainder larger than the container. The partition theorems hold only for $0 \le t \le h$ (or $w$), and \cd{dock_area_any} shows that the area sum cannot detect the misuse. The same holds, by the same definitions, for the other three docks, but only the top dock has a witness.
+  \item \emph{\cd{cappedFactor} with a cap below the floor.} \cd{cappedFactor_cap_below_floor} shows that when the cap is below \cd{floorScale}, the cap wins and the result is below the floor, and it can be zero or negative. The documented guarantee that the factor is never zero or negative holds only if the cap is at least \cd{floorScale}, which is above zero.
+  \item \emph{\cd{set} with a duration of zero or less leaves \cd{value()} stale.} \cd{set_zero_duration_finding} shows that \cd{isAnimating()} is false at once, but \cd{value()} is still the old value until the next \cd{update}. A caller that reads \cd{value()} right after \cd{set} sees the old value.
+  \item \emph{A negative \cd{dt} extrapolates.} \cd{negative_dt_finding} gives \cd{from} 0, \cd{to} 10, duration 2, and \cd{dt} $-1$: the value is $-5$, outside the segment. The no-overshoot theorem needs $\mathit{dt} \ge 0$, and the C++ does not check it.
+  \item \emph{A \cd{referenceHeight} of zero or less is outside the model.} \cd{UiScale::factor} divides by it, so a value of zero gives infinity or NaN in the C++. The model takes the quotient as given, and \cd{factor_mono_height} assumes a positive \cd{referenceHeight}. This has no theorem, because the model has nothing to say about it.
+\end{enumerate}
+
+\subsection{What Is Not Proved}
+\begin{itemize}
+  \item IEEE rounding of \cd{float}: every value in the model is an exact integer.
+  \item NaN and infinities, including the division \cd{actualHeight / referenceHeight}.
+  \item \cd{std::pow}, which \cd{easeInOutCubic} uses. The model replaces it by integer arithmetic on a scaled value.
+  \item The monotonicity of \cd{easeInOutCubic}, and its use inside \cd{update}. All \cd{update} theorems are about \cd{easeLinear}; the cubic has only its three points.
+  \item Anything about the other modules of the canvas, and anything about pixels.
+\end{itemize}
+
+\subsection{How the Check Works}
+The script \cd{tools/lean_check.sh} is registered as the test \cd{canvas_lean_proofs} (\cd{dev/CMakeLists.txt}, label \cd{proofs}, \cd{SKIP_RETURN_CODE 77}). It runs in this order:
+\begin{enumerate}
+  \item If \cd{lake} is not installed it prints \texttt{SKIP} and exits with 77, which CTest reports as skipped, never as passed.
+  \item It runs \cd{lake build} in \cd{proofs/} and exits with 1 on a build error.
+  \item It exits with 1 when the word \cd{sorry} appears in the Lean sources outside a comment, or when the build output reports a declaration that uses \cd{sorry}.
+  \item Each file ends with one \cd{\#print axioms} line per theorem. The script reads the axiom lists of the build output and exits with 1 when an axiom other than \cd{propext}, \cd{Classical.choice}, or \cd{Quot.sound} appears.
+  \item Otherwise it prints how many \cd{\#print axioms} lines it saw and exits with 0.
+\end{enumerate}
+When the proofs are already built the check takes about 1 s, as in the final run of Appendix~\ref{app:testcat}. The check proves nothing by itself about the C++; it only keeps the proofs from rotting.
