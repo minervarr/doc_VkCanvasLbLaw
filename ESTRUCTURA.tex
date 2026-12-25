@@ -1,0 +1,17 @@
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\begin{document}
+\section*{vulkan-canvas-engine: repository structure}
+Every project has three repositories: source (code and license only), tests and documentation.
+\begin{itemize}
+\item \texttt{src-vulkan-canvas-engine}: main source (portable code and the default Linux build);
+\item \texttt{test-vulkan-canvas-engine}: tests, examples, prototypes and demonstration applications (not products);
+\item \texttt{doc-vulkan-canvas-engine}: documentation.
+\item \texttt{src-android-vulkan-canvas-engine}: platform repository, mounted as a git submodule of \texttt{src-vulkan-canvas-engine} at \texttt{platform/android} (same path as before, so no build path changed).
+\item \texttt{src-linux-vulkan-canvas-engine}: platform repository, mounted as a git submodule of \texttt{src-vulkan-canvas-engine} at \texttt{platform/linux} (same path as before, so no build path changed).
+\item \texttt{src-windows-vulkan-canvas-engine}: platform repository, mounted as a git submodule of \texttt{src-vulkan-canvas-engine} at \texttt{platform/windows} (same path as before, so no build path changed).
+\end{itemize}
+Moved to the test repository because it is not a product: wip/ (work in progress).
+To build a platform, initialise its submodule (\texttt{git submodule update --init <path>}) and build from that folder; a clone without submodules contains no code of other platforms.
+\end{document}
