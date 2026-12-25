@@ -1,35 +1,35 @@
 # CLAUDE.md
 
 > SPLIT LAYOUT (2026-12-25). vulkan_canvas_engine (vk_canvas) is now THREE sibling repositories, none inside another:
-> `src_VkCanvasLbLaw` (engine only: root CMakeLists, `core/`, `ui/`, `app_shell/`, `platform/`, `first_party/`, `shaders_src/`, `cmake/`, `wip/` code, LICENSE),
-> `test_VkCanvasLbLaw` (tests, probes, benchmarks, fuzzers, size probes, `tools/audit.sh`, `tools/check_deps.py`, the top-level CMakeLists that builds and registers every test),
-> `doc_VkCanvasLbLaw` (this one: CLAUDE.md, README, USAGE*, CHANGELOG.tex, ADRs, manual, Lean proofs, baselines).
-> Its siblings of other projects: `src_VulkanFontEngine` (+ `test_VulkanFontEngine`, which holds the Latin Modern test face) and `src_VkCompute`.
-> Build and test: `cmake -S test_VkCanvasLbLaw -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug && cmake --build build && ctest --test-dir build`.
-> Variables (sibling defaults, the old names still work as overrides): `VK_CANVAS_DIR` (../src_VkCanvasLbLaw), `FONT_ENGINE_DIR` (../src_VulkanFontEngine),
-> `VKC_DIR` (../src_VkCompute), plus `VCE_DOC_DIR` (../doc_VkCanvasLbLaw) and `FONT_ENGINE_TEST_DIR` (../test_VulkanFontEngine) in test_ (the latter only for the Latin Modern test face).
+> `src-vulkan-canvas-engine` (engine only: root CMakeLists, `core/`, `ui/`, `app_shell/`, `platform/`, `first_party/`, `shaders_src/`, `cmake/`, `wip/` code, LICENSE),
+> `test-vulkan-canvas-engine` (tests, probes, benchmarks, fuzzers, size probes, `tools/audit.sh`, `tools/check_deps.py`, the top-level CMakeLists that builds and registers every test),
+> `doc-vulkan-canvas-engine` (this one: CLAUDE.md, README, USAGE*, CHANGELOG.tex, ADRs, manual, Lean proofs, baselines).
+> Its siblings of other projects: `src-vulkan-font-engine` (+ `test-vulkan-font-engine`, which holds the Latin Modern test face) and `src-vulkan-compute-engine`.
+> Build and test: `cmake -S test-vulkan-canvas-engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug && cmake --build build && ctest --test-dir build`.
+> Variables (sibling defaults, the old names still work as overrides): `VK_CANVAS_DIR` (../src-vulkan-canvas-engine), `FONT_ENGINE_DIR` (../src-vulkan-font-engine),
+> `VKC_DIR` (../src-vulkan-compute-engine), plus `VCE_DOC_DIR` (../doc-vulkan-canvas-engine) and `FONT_ENGINE_TEST_DIR` (../test-vulkan-font-engine) in test_ (the latter only for the Latin Modern test face).
 > OLD path -> NEW location (the text below still uses the OLD paths, historical):
 >
 > | old path | new location |
 > |---|---|
-> | `core/` (except `core/tests/`), `ui/` (except `ui/tests/`), `app_shell/` (sources, `os/`, `cmake/`, Java glue, `dev/ui_min_text_size.gen.h.in`), `platform/`, `first_party/`, `shaders_src/`, `cmake/`, `wip/*.cc *.hh`, `LICENSE` | `src_VkCanvasLbLaw/` (same relative path) |
-> | `core/CMakeLists.txt`, `ui/CMakeLists.txt`, `app_shell/CMakeLists.txt` (test sections removed), no old root CMakeLists | `src_VkCanvasLbLaw/` + new root `CMakeLists.txt` (libraries + shaders) |
-> | `core/tests/*`, `ui/tests/*`, `app_shell/tests/*` | `test_VkCanvasLbLaw/tests/core/`, `tests/ui/`, `tests/app_shell/` |
-> | `dev/CMakeLists.txt` (superbuild) and the test sections of core/ui/app_shell CMakeLists | `test_VkCanvasLbLaw/CMakeLists.txt` (+ `cmake/AppShellTests.cmake`) |
-> | `dev/vkc_interop/` | `test_VkCanvasLbLaw/tests/vkc_interop/` |
-> | `dev/bench/` (canvas_bench, `golden_hashes.txt`), `dev/fuzz/`, `dev/size/` | `test_VkCanvasLbLaw/tools/bench/`, `tools/fuzz/`, `tools/size/` |
-> | `app_shell/dev/` (standalone app_shell dev tree, `utf16_fuzz`) | `test_VkCanvasLbLaw/tools/app_shell_dev/` |
-> | `tools/audit.sh`, `check_deps.py`, `check_test_catalog.py`, `lean_check.sh`, `size_report.sh`, `size_budgets.txt`, `lsan.supp`, `lsan_keep_dl.c` | `test_VkCanvasLbLaw/tools/` |
-> | `docs/*` (ROADMAP.md, TESTING.md, ARCHITECTURE.md, decisions/, manual/, baseline/ ...) | `doc_VkCanvasLbLaw/` root (`ROADMAP.md`, `decisions/`, `manual/`, `baseline/` ...) |
-> | `proofs/`, `CHANGELOG.tex`, `README.md`, `USAGE*.md`, `CLAUDE.md` | `doc_VkCanvasLbLaw/` |
-> | `app_shell/CLAUDE.md`, `app_shell/README.md`, `app_shell/docs/`, `platform/linux/README.md`, `platform/windows/README.md`, `wip/README.md` | `doc_VkCanvasLbLaw/` (same relative path) |
+> | `core/` (except `core/tests/`), `ui/` (except `ui/tests/`), `app_shell/` (sources, `os/`, `cmake/`, Java glue, `dev/ui_min_text_size.gen.h.in`), `platform/`, `first_party/`, `shaders_src/`, `cmake/`, `wip/*.cc *.hh`, `LICENSE` | `src-vulkan-canvas-engine/` (same relative path) |
+> | `core/CMakeLists.txt`, `ui/CMakeLists.txt`, `app_shell/CMakeLists.txt` (test sections removed), no old root CMakeLists | `src-vulkan-canvas-engine/` + new root `CMakeLists.txt` (libraries + shaders) |
+> | `core/tests/*`, `ui/tests/*`, `app_shell/tests/*` | `test-vulkan-canvas-engine/tests/core/`, `tests/ui/`, `tests/app_shell/` |
+> | `dev/CMakeLists.txt` (superbuild) and the test sections of core/ui/app_shell CMakeLists | `test-vulkan-canvas-engine/CMakeLists.txt` (+ `cmake/AppShellTests.cmake`) |
+> | `dev/vkc_interop/` | `test-vulkan-canvas-engine/tests/vkc_interop/` |
+> | `dev/bench/` (canvas_bench, `golden_hashes.txt`), `dev/fuzz/`, `dev/size/` | `test-vulkan-canvas-engine/tools/bench/`, `tools/fuzz/`, `tools/size/` |
+> | `app_shell/dev/` (standalone app_shell dev tree, `utf16_fuzz`) | `test-vulkan-canvas-engine/tools/app_shell_dev/` |
+> | `tools/audit.sh`, `check_deps.py`, `check_test_catalog.py`, `lean_check.sh`, `size_report.sh`, `size_budgets.txt`, `lsan.supp`, `lsan_keep_dl.c` | `test-vulkan-canvas-engine/tools/` |
+> | `docs/*` (ROADMAP.md, TESTING.md, ARCHITECTURE.md, decisions/, manual/, baseline/ ...) | `doc-vulkan-canvas-engine/` root (`ROADMAP.md`, `decisions/`, `manual/`, `baseline/` ...) |
+> | `proofs/`, `CHANGELOG.tex`, `README.md`, `USAGE*.md`, `CLAUDE.md` | `doc-vulkan-canvas-engine/` |
+> | `app_shell/CLAUDE.md`, `app_shell/README.md`, `app_shell/docs/`, `platform/linux/README.md`, `platform/windows/README.md`, `wip/README.md` | `doc-vulkan-canvas-engine/` (same relative path) |
 > | `git_wrapper`, `git_wrapper.exe` (root and `app_shell/`) | not carried (binaries; use the system `git_wrapper`) |
 > | `platform/android/app/src/main/assets/shaders/*.spv` (6 compiled shaders), `platform/windows/audio_engine.log` | not carried (build output / stray log; the Android build compiles the shaders) |
 > | `.gitignore` | one new `.gitignore` per repository |
 > | `.clangd`, `compile_commands.json` (machine-generated) | not carried: run `clangd-ready ensure` in each repo |
 >
-> The tests of the font engine (`vfe_*`) are no longer run from the canvas tree: they live in `test_VulkanFontEngine`. The old `ctest` of this tree had 54 tests (16 of them `vfe_*`, run through the font engine checkout); it now has 38.
-> This file lives here because the author's workflow needs it; src_VkCanvasLbLaw stays minimal on purpose.
+> The tests of the font engine (`vfe_*`) are no longer run from the canvas tree: they live in `test-vulkan-font-engine`. The old `ctest` of this tree had 54 tests (16 of them `vfe_*`, run through the font engine checkout); it now has 38.
+> This file lives here because the author's workflow needs it; src-vulkan-canvas-engine stays minimal on purpose.
 > The test `canvas_catalog_check` reads `manual/chapters/appendix-test-catalogue.tex` of this repo and `canvas_lean_proofs` builds `proofs/` here (via `VCE_DOC_DIR`).
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
