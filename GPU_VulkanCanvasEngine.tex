@@ -39,7 +39,7 @@ Source to target & CPU & GPU & CPU & GPU \\ \midrule
 \bottomrule
 \end{tabular}
 \end{apatable}
-Proved in test-vulkan-canvas-engine/lean/CanvasProofs.lean without sorry: round\_split, the shader's integer-part-plus-fraction rounding equals floor(x + 1/2) for every non-negative rational. Not proved: the float additions and multiplications (they match because IEEE operations are correctly rounded and the shader uses precise operations) and that the shader equals the C++; tests/gpu\_resample/gpu\_resample\_test.cc compares the whole function on both devices.
+Proved in test_VkCanvasLbLaw/lean/CanvasProofs.lean without sorry: round\_split, the shader's integer-part-plus-fraction rounding equals floor(x + 1/2) for every non-negative rational. Not proved: the float additions and multiplications (they match because IEEE operations are correctly rounded and the shader uses precise operations) and that the shader equals the C++; tests/gpu\_resample/gpu\_resample\_test.cc compares the whole function on both devices.
 \section{Classification of Every Calculation}
 Each row is a calculation of the audit with its file and line. Intensity is the arithmetic per byte moved; the copy rates are those measured above.
 \begin{apatable}{Calculation-Level Classification}{tab:l}
