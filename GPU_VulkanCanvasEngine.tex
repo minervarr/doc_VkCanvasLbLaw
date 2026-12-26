@@ -9,7 +9,7 @@
 \authornote{disclosures={No conflict of interest. Measurements and proofs were produced with the help of an AI assistant (Claude) and checked by running the code on an Intel UHD (TGL GT1) and an NVIDIA RTX 3050 Laptop GPU.}}
 \keywords{GPU, Vulkan, viability, Amdahl, Lean 4}
 \begin{abstract}
-The canvas engine already renders on the GPU. Its remaining CPU arithmetic is colour conversion (fromBgr8), UTF-16 handling and layout bookkeeping on small inputs. None of it is worth moving: the images are already in device memory when it matters, and the CPU parts are bounded by launch and copy latency.
+The canvas engine renders on the GPU already, but its image kit resamples decoded pictures on the CPU (resampleRGBA, a two-pass 2.5-support filter) and its code comment says a full-screen resample is tens of milliseconds. Every output pixel is independent and costs dozens of multiply-adds, so it is the one candidate here. We ran both passes in a Vulkan compute shader that reuses the CPU's taps and float weights, adds in the same order and forbids fma contraction; the output equals the CPU function byte for byte in 2,162,400 bytes on the Intel UHD and the RTX 3050. Including upload and download the GPU needs 9 ms against 50 ms (Intel) and 1.8 ms (RTX) for a 1920 by 1080 source, and 47 ms and 8.9 ms against 221 ms for a 4000 by 3000 photo. The rounding step is proved in Lean 4. The colour functions and base64-like helpers have no callers outside tests, so their Amdahl ceiling is 1. The shader stays an optional test-side component; the engine is not changed.
 \end{abstract}
 \begin{document}
 \maketitle
@@ -19,14 +19,27 @@ We walked the source of vulkan\_canvas\_engine (the matching src repository) and
 \footnotesize
 \begin{tabular}{@{}p{3.6cm}p{2.6cm}p{8.4cm}@{}}\toprule
 \textbf{Calculation} & \textbf{Verdict} & \textbf{Reason (measured)} \\ \midrule
+resampleRGBA (img\_decode.cc:161-216) & VIABLE; built, bit-exact, optional & Independent per output pixel, about 5 to 30 taps per axis; GPU total with copies $5\times$ to $25\times$ faster than the CPU on both devices. Rounding proved (round\_split). \\
 Rendering, blending, compositing & Already on GPU & Vulkan pipelines. \\
-Colour conversion on the CPU (vce\_color.hh) & NOT VIABLE & Done per colour, not per pixel; the audit LUT is already $\times 1.13$. \\
-UTF-16 / text bookkeeping & NOT VIABLE & Small serial inputs. \\
+srgbToLinear and linearToSrgb (color.cc:5-15) & Probably viable, no callers & CPU 7.8 and 6.2 ns per value; an 8-bit input needs only a 256-entry table; nothing outside the tests calls them. \\
+Stb decoders (Huffman, PNG filters, GIF) & NOT VIABLE & Bit-serial entropy decoding and row-dependent filters. \\
 \bottomrule
 \end{tabular}
 \end{apatable}
 \section{Result}
-Nothing implemented; no CPU path would gain from a round trip to the device.
+Total time of the complete GPU resample, upload of the source and download of the result included, against the CPU function (the CPU runs on all cores for sources of 512 rows or more):
+\begin{apatable}{GPU Resample Against the CPU (ms)}{tab:rs}
+\footnotesize
+\begin{tabular}{@{}lrrrr@{}}\toprule
+ & \multicolumn{2}{c}{Intel UHD} & \multicolumn{2}{c}{RTX 3050} \\ \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Source to target & CPU & GPU & CPU & GPU \\ \midrule
+640x480 to 320x240 & 35.85 & 5.24 & 35.74 & 0.40 \\
+1920x1080 to 960x540 & 50.44 & 9.19 & 50.40 & 1.75 \\
+4000x3000 to 1280x960 & 220.66 & 47.36 & 219.71 & 8.92 \\
+\bottomrule
+\end{tabular}
+\end{apatable}
+Proved in test-vulkan-canvas-engine/lean/CanvasProofs.lean without sorry: round\_split, the shader's integer-part-plus-fraction rounding equals floor(x + 1/2) for every non-negative rational. Not proved: the float additions and multiplications (they match because IEEE operations are correctly rounded and the shader uses precise operations) and that the shader equals the C++; tests/gpu\_resample/gpu\_resample\_test.cc compares the whole function on both devices.
 \section{Classification of Every Calculation}
 Each row is a calculation of the audit with its file and line. Intensity is the arithmetic per byte moved; the copy rates are those measured above.
 \begin{apatable}{Calculation-Level Classification}{tab:l}
