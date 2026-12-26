@@ -33,8 +33,8 @@ Each row is a calculation of the audit with its file and line. Intensity is the 
 \footnotesize
 \begin{tabular}{@{}p{4.0cm}p{3.0cm}p{2.2cm}p{5.4cm}@{}}\toprule
 \textbf{Where} & \textbf{Calculation} & \textbf{Class} & \textbf{Justification} \\ \midrule
-\texttt{core/\allowbreak{}color/\allowbreak{}color.cc:5-9} & \texttt{srgbToLinear} & PROBABLY VIABLE & Per pixel independent, but no CPU path converts whole images; the renderer works on the GPU. \\
-\texttt{core/\allowbreak{}color/\allowbreak{}color.cc:11-15} & \texttt{linearToSrgb} & PROBABLY VIABLE & Same as above. \\
+\texttt{core/\allowbreak{}color/\allowbreak{}color.cc:5-9} & \texttt{srgbToLinear} & PROBABLY VIABLE & Per value independent, CPU 7.8 ns per value (a 1920x1080 RGB image is 6.2 M values, 48 ms); an 8-bit input needs only a 256-entry table, exact. No caller outside tests: Amdahl ceiling 1, not built. \\
+\texttt{core/\allowbreak{}color/\allowbreak{}color.cc:11-15} & \texttt{linearToSrgb} & PROBABLY VIABLE & CPU 6.2 ns per value; same: no caller outside tests. \\
 \texttt{core/\allowbreak{}color/\allowbreak{}vce\_\allowbreak{}color.hh:41-44} & \texttt{lerp} & NOT VIABLE & One scalar per call. \\
 \texttt{core/\allowbreak{}color/\allowbreak{}vce\_\allowbreak{}color.hh:62-80} & \texttt{fromRgba8}, \texttt{fromBgr8}, \texttt{quantize8}, \texttt{toBgr8} & PROBABLY VIABLE & Per-pixel elementwise; the LUT gives $\times 1.13$ on the CPU; a bulk GPU copy is bandwidth-bound like the byte map. \\
 \texttt{app\_\allowbreak{}shell/\allowbreak{}color.hh:31-38} & \texttt{RGB}, \texttt{GetRValue}.. & NOT VIABLE & Macros. \\
