@@ -1,0 +1,30 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+\DocumentMetadata{lang=en}
+\documentclass[mode=man,lang=en,floats=intext]{apa7x}
+\usepackage{fvextra}
+\title{GPU Viability of vulkan\_canvas\_engine}
+\shorttitle{GPU viability of vulkan\_canvas\_engine}
+\author{Nerio Alvaro Valdez Arroyo}
+\affiliation{Minervarr}
+\authornote{disclosures={No conflict of interest. Measurements and proofs were produced with the help of an AI assistant (Claude) and checked by running the code on an Intel UHD (TGL GT1) and an NVIDIA RTX 3050 Laptop GPU.}}
+\keywords{GPU, Vulkan, viability, Amdahl, Lean 4}
+\begin{abstract}
+The canvas engine already renders on the GPU. Its remaining CPU arithmetic is colour conversion (fromBgr8), UTF-16 handling and layout bookkeeping on small inputs. None of it is worth moving: the images are already in device memory when it matters, and the CPU parts are bounded by launch and copy latency.
+\end{abstract}
+\begin{document}
+\maketitle
+We walked the source of vulkan\_canvas\_engine (the matching src repository) and classified each calculation. Arithmetic intensity, data dependencies, typical input size and copy cost decide: the machine measures 8.1 GB/s upload and 6.3 GB/s download on the RTX and 2.4 and 2.3 GB/s on the Intel GPU, so a calculation that the CPU does faster than these rates cannot win.
+\section{Viability}
+\begin{apatable}{Candidates and Verdict}{tab:c}
+\footnotesize
+\begin{tabular}{@{}p{3.6cm}p{2.6cm}p{8.4cm}@{}}\toprule
+\textbf{Calculation} & \textbf{Verdict} & \textbf{Reason (measured)} \\ \midrule
+Rendering, blending, compositing & Already on GPU & Vulkan pipelines. \\
+Colour conversion on the CPU (vce\_color.hh) & NOT VIABLE & Done per colour, not per pixel; the audit LUT is already $\times 1.13$. \\
+UTF-16 / text bookkeeping & NOT VIABLE & Small serial inputs. \\
+\bottomrule
+\end{tabular}
+\end{apatable}
+\section{Result}
+Nothing implemented; no CPU path would gain from a round trip to the device.
+\end{document}
