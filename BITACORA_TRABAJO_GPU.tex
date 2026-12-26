@@ -21,27 +21,80 @@ The engine lives in three repositories: src-vulkan-canvas-engine (the essential 
 \footnotesize
 \begin{tabular}{@{}p{1.3cm}p{1.9cm}p{11.4cm}@{}}\toprule
 \textbf{Commit} & \textbf{Date} & \textbf{Message} \\ \midrule
+\texttt{f1ee777} & 2026-12-26 & fromBgr8/fromRgba8: compile-time table of k/255 (same bits as the division, 1.13x on fromBgr8) \\
+\texttt{d625ddc} & 2026-12-26 & resampleRGBA: interior pixels skip the edge clamp (same taps, same order, same bits; 4000x3000 to 1280x960 220 to 174 ms) \\
 \bottomrule
 \end{tabular}
 \end{apatable}
+\subsection{Files changed}
+\begin{itemize}
+\item \texttt{core/\allowbreak{}color/\allowbreak{}vce\_color.hh}
+\item \texttt{first\_party/\allowbreak{}img\_decode\_kit/\allowbreak{}core/\allowbreak{}img\_decode.cc}
+\end{itemize}
 \section{Repository test-vulkan-canvas-engine}
 \subsection{Commits of the session}
 \begin{apatable}{Commits of test-vulkan-canvas-engine}{tab:test}
 \footnotesize
 \begin{tabular}{@{}p{1.3cm}p{1.9cm}p{11.4cm}@{}}\toprule
 \textbf{Commit} & \textbf{Date} & \textbf{Message} \\ \midrule
+\texttt{98c37e8} & 2026-12-26 & Lean model of colour packing, ease and UTF conversions; color\_math\_test, utf16\_math\_test, benchmarks \\
+\texttt{c8178c8} & 2026-12-26 & Canvas GPU resampler: byte-exact gpu\_resample\_test, Lean rounding proof, report and catalogue \\
 \bottomrule
 \end{tabular}
 \end{apatable}
+\subsection{Files added}
+\begin{itemize}
+\item \texttt{lean/\allowbreak{}.gitignore}
+\item \texttt{lean/\allowbreak{}CanvasProofs.lean}
+\item \texttt{lean/\allowbreak{}lake-manifest.json}
+\item \texttt{lean/\allowbreak{}lakefile.toml}
+\item \texttt{lean/\allowbreak{}lean-toolchain}
+\item \texttt{tests/\allowbreak{}app\_shell/\allowbreak{}utf16\_bench.cc}
+\item \texttt{tests/\allowbreak{}app\_shell/\allowbreak{}utf16\_math\_test.cc}
+\item \texttt{tests/\allowbreak{}app\_shell/\allowbreak{}utf16\_utf8\_reference.cc}
+\item \texttt{tests/\allowbreak{}core/\allowbreak{}color\_bench.cc}
+\item \texttt{tests/\allowbreak{}core/\allowbreak{}color\_math\_test.cc}
+\item \texttt{tests/\allowbreak{}gpu\_resample/\allowbreak{}CMakeLists.txt}
+\item \texttt{tests/\allowbreak{}gpu\_resample/\allowbreak{}gpu\_resample\_test.cc}
+\item \texttt{tests/\allowbreak{}gpu\_resample/\allowbreak{}resample.comp}
+\end{itemize}
+\subsection{Files changed}
+\begin{itemize}
+\item \texttt{CMakeLists.txt}
+\item \texttt{cmake/\allowbreak{}AppShellTests.cmake}
+\end{itemize}
 \section{Repository doc-vulkan-canvas-engine}
 \subsection{Commits of the session}
 \begin{apatable}{Commits of doc-vulkan-canvas-engine}{tab:doc}
 \footnotesize
 \begin{tabular}{@{}p{1.3cm}p{1.9cm}p{11.4cm}@{}}\toprule
 \textbf{Commit} & \textbf{Date} & \textbf{Message} \\ \midrule
+\texttt{de0e41a} & 2026-12-26 & ESTRUCTURA.tex: Windows is an incomplete structure, dropped for now \\
+\texttt{e05d55d} & 2026-12-26 & APA 7 audit report; test catalogue entries for the two new tests \\
+\texttt{bec1f94} & 2026-12-26 & GPU viability report (APA 7) \\
+\texttt{c490311} & 2026-12-26 & GPU report: calculation-level classification with file and line, byte-map proxy benchmark, epub verdict corrected \\
+\texttt{8158dd3} & 2026-12-26 & GPU report: measured CPU cost and callers of base64 and sRGB conversion (Amdahl ceiling 1) \\
+\texttt{f4b6623} & 2026-12-26 & Canvas GPU resampler: byte-exact gpu\_resample\_test, Lean rounding proof, report and catalogue \\
+\texttt{344eb04} & 2026-12-26 & GPU inventory: every function of the engine with file, line and class; report section \\
+\texttt{d4f74e7} & 2026-12-26 & GPU inventory: 280 more loop functions reviewed by hand; EQ variants reclassified \\
+\texttt{c0669d5} & 2026-12-26 & GPU inventory: 122 scalar arithmetic helpers reviewed by hand (582 functions reviewed in all) \\
+\texttt{13ceda6} & 2026-12-26 & Work log of the 2026-12-26 session: commits, files, tests, proofs, decisions \\
 \bottomrule
 \end{tabular}
 \end{apatable}
+\subsection{Files added}
+\begin{itemize}
+\item \texttt{AUDITORIA\_VulkanCanvasEngine.tex}
+\item \texttt{BITACORA\_TRABAJO\_GPU.tex}
+\item \texttt{GPU\_INVENTARIO.csv}
+\item \texttt{GPU\_VulkanCanvasEngine.tex}
+\item \texttt{refs.bib}
+\end{itemize}
+\subsection{Files changed}
+\begin{itemize}
+\item \texttt{ESTRUCTURA.tex}
+\item \texttt{manual/\allowbreak{}chapters/\allowbreak{}appendix-test-catalogue.tex}
+\end{itemize}
 \section{How to Reproduce}
 Build and run from a build directory under /home/nerio/pkg\_t30 (never in /tmp): \texttt{cmake -S test-vulkan-canvas-engine -B build \&\& cmake --build build \&\& ctest --test-dir build}. The optional GPU tests need the sibling src-vulkan-compute-engine and glslc (or slangc for the font engine); they skip with exit code 77 without a Vulkan device. The Lean proofs are in test-vulkan-canvas-engine/lean (\texttt{lake build}); they contain no sorry.
 \section{What Is Proved and What Is Not}
