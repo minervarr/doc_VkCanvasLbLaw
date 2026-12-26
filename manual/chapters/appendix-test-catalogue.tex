@@ -14,9 +14,9 @@ A test passes when its process exits with code 0. A test registered with \cd{SKI
     \toprule
     \stubhead{Group} & Registered & Passed & Failed & Skipped \\
     \midrule
-    Core logic (CPU only) & 16 & 16 & 0 & 0 \\
+    Core logic (CPU only) & 17 & 17 & 0 & 0 \\
     Toolkit (\cd{ui/tests}) & 7 & 7 & 0 & 0 \\
-    Application shell (\cd{app_shell/tests}) & 5 & 5 & 0 & 0 \\
+    Application shell (\cd{app_shell/tests}) & 6 & 6 & 0 & 0 \\
     Font engine (\cd{vfe_*}) & 16 & 16 & 0 & 0 \\
     GPU probes & 5 & 5 & 0 & 0 \\
     Capture & 1 & 1 & 0 & 0 \\
@@ -25,7 +25,7 @@ A test passes when its process exits with code 0. A test registered with \cd{SKI
     Pixel hash of the benchmark scenes & 1 & 1 & 0 & 0 \\
     Catalogue check (Python) & 1 & 1 & 0 & 0 \\
     \midrule
-    Total & 54 & 54 & 0 & 0 \\
+    Total & 56 & 56 & 0 & 0 \\
     \bottomrule
   \end{tabular}
   \tablenote{No test failed and none was skipped in the reference run. The history of \cd{canvas_scene_hash} is in Section~\ref{sec:cat-hashfail}.}
@@ -66,6 +66,7 @@ These tests link only the module sources they check and the CPU-only value libra
   \endfoot
   \cd{text_cover_test} & The two text-edge formulas that \cd{text_frag.slang} implements: pink over a light page must not clamp to white, light type on black must stay heavier than a gamma blend. Oracle: the closed-form blend in linear light. & Never skips. The shader itself is not run; \cd{text_edge_probe} does that. Result: Passed, 0.00 s. \\
   \cd{color_test} & Transfer-function anchors and round trips, extended range, premultiply, lerp, output policy, 8-bit packing, palette values. Oracle: the sRGB curve and the old constants. & Never skips. Not checked: the ui palette defaults, which the toolkit tests pin. Result: Passed, 0.00 s. \\
+  \cd{color_math_test} & Ties the Lean model \cd{CanvasProofs.lean} to the real code: \cd{RGB}, \cd{GetRValue} and the 8-bit float round trip on all $2^{24}$ colors, the \cd{fromBgr8}/\cd{fromRgba8} lookup table against the division it replaced (bit for bit), monotone \cd{quantize8}, the 8-bit sRGB round trip on all 256 values, the error of the two transfer functions against long double (printed; limit 8 ulp), \cd{lerp} at $t=0$, and \cd{easeInOutCubic} (endpoints, centre, monotone and symmetric over 66 million samples). Oracle: the model, long double and the old code. & Never skips. Not checked: \cd{quantize8} of a not-a-number (undefined in C++); \cd{lerp(a,b,1)} is not always \cd{b} (counted, not asserted). \\
   \cd{paint_test} & Gradient stop evaluation (linear, radial, hard and uneven stops, degenerate input), stroke defaults, geometry values. Oracle: hand-computed values. & Never skips. Not checked: how a renderer draws a gradient. Result: Passed, 0.00 s. \\
   \cd{layout_test} & \cd{UiScale}, \cd{cappedFactor}, \cd{clampScroll}, the four dock functions, \cd{centerIn}, row and column cursors. Oracle: hand-computed rectangles. & Never skips. Not checked: any widget that uses the layout. Result: Passed, 0.00 s. \\
   \cd{animated_float_test} & Linear midpoint, exact clamp at the target on overshoot, restart from the current value, cubic ease endpoints and symmetry. & Never skips. Real time is never read; only \cd{update(dt)} is driven. Result: Passed, 0.00 s. \\
@@ -114,6 +115,7 @@ The shell tests are pure state machines and conversions; they use no host and no
   \cd{ui_metrics_test} & The scale factor floors at 1.0 and grows above the 1,080 px reference, as a function of the short side, with a floor argument. & Never skips. Result: Passed, 0.00 s. \\
   \cd{ui_orientation_test} & Wider than tall is horizontal, taller is vertical, a square window is horizontal; phones in both turns. & Never skips. No sensor is read. Result: Passed, 0.00 s. \\
   \cd{utf16_utf8_test} & UTF-16 to UTF-8 conversion including surrogate pairs, which no desktop path reaches. & Never skips. The JNI side is not built. Result: Passed, 0.00 s. \\
+  \cd{utf16_math_test} & Ties \cd{CanvasProofs.lean} to \cd{utf16\_utf8.cc}: every Unicode scalar value round-trips UTF-16, UTF-8, UTF-16 and equals an independent encoder; the live conversion equals a verbatim copy of the older source on 20\,000 random sequences with lone surrogates and the cursor offset; behaviour on invalid input is pinned (a lone surrogate becomes three bytes, a 4-byte sequence above U+10FFFF gives a non-pair, an overlong NUL is accepted). Oracle: RFC 3629 table and the old code. & Never skips. The JNI side is not built. \\
   \cd{touch_hover_test} & The highlight of a touch: no finger, tap, drag past the 24 px slop, lift, cancel of an untracked gesture. & Never skips. The Android host is not compiled. Result: Passed, 0.00 s. \\
   \cd{frame_scheduler_test} & On-demand frames: no event gives no frame, input gives one, an animation gives frames until it stops, a bake gives one more. & Never skips. Wake-up of a real host is not checked. Result: Passed, 0.00 s. \\
 \end{apalongtable}

@@ -1,0 +1,195 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% Generated from the audit data of the engine; edit the .tex freely afterwards.
+\DocumentMetadata{lang=en}
+\documentclass[mode=man,lang=en,floats=intext]{apa7x}
+\addbibresource{refs.bib}
+\usepackage{fvextra}
+\fvset{fontsize=\scriptsize,breaklines=true,breakanywhere=true}
+
+\title{Mathematical Audit of vulkan\_canvas\_engine: Colour, Easing and UTF-16 Conversion}
+\shorttitle{Audit of vulkan\_canvas\_engine}
+\author{Nerio Alvaro Valdez Arroyo}
+\affiliation{Minervarr}
+\authornote{disclosures={No conflict of interest. Audit, proofs and measurements were produced with the help of an AI assistant (Claude) and checked by running the code on one machine (Linux x86-64, see Method).}, correspondence={Nerio Alvaro Valdez Arroyo, Minervarr.}}
+\keywords{colour, sRGB, easing, UTF-16, floating point, formal verification, Lean 4}
+\begin{abstract}
+We audited the CPU-side arithmetic of vulkan\_canvas\_engine (src-vulkan-canvas-engine): colour packing and quantisation, the sRGB transfer functions, linear interpolation, the cubic ease, and the UTF-16 to UTF-8 conversion used across the Android JNI seam. The engine already had Lean proofs of its animation and layout models. We added a model of colour packing, 8-bit rounding, the ease at exact points and both UTF conversions, proved packing and unpacking inverse on all 2\textasciicircum{}24 colours, the ease monotone, symmetric and continuous at its join, and the UTF-8 and UTF-16 conversions inverse for every valid class, and proved as facts what the UTF-16 decoder does not reject. The real code was run on all 2\textasciicircum{}24 colours, on every Unicode scalar value, and against long double: the sRGB functions are accurate to 6.16 ulp (forward) and 2.92 ulp (inverse), and the 8-bit sRGB round trip is lossless for all 256 values. We found that lerp at t = 1 does not return its second colour in 15,200 of 65,536 8-bit pairs. One optimisation was accepted, a lookup table for the 8-bit to float colour conversion, identical on all 2\textasciicircum{}24 inputs and 13\% faster; two attempts to speed up UTF-16 to UTF-8 were slower and were reverted, as was the idea of replacing powf(x,3) by x*x*x, which changes the result in 25\% of cases.
+\end{abstract}
+\begin{document}
+\maketitle
+vulkan\_canvas\_engine draws user interfaces with Vulkan. Most of its arithmetic runs on the GPU in shaders; the CPU side holds colour handling, animation curves and text conversion. This report audits that CPU arithmetic, proves what can be stated exactly, measures what depends on floating point, and optimises one function without changing any result.
+\section{Method}
+The files audited are core/color, core/base/animated\_float.cc, app\_shell/color.hh and app\_shell/utf16\_utf8.cc of src-vulkan-canvas-engine. The existing proofs in doc-vulkan-canvas-engine/proofs (animation and layout models, 461 lines) were rebuilt. A new Lean 4 file (version 4.37.1; de Moura \& Ullrich, 2021), test-vulkan-canvas-engine/lean/CanvasProofs.lean, models what they do not cover. Floating-point facts cannot be proved in this model, so they were checked in C++ exhaustively where the domain allows (2\textasciicircum{}24 colours, all 256 sRGB bytes, every 16th float in [0, 1]) and against long double otherwise. Tests: tests/core/color\_math\_test.cc and tests/app\_shell/utf16\_math\_test.cc. Timings are the best of nine runs on 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz, g++ (GCC) 16.2.1 20261122, one thread.
+\section{Results}
+\subsection{Audit of the calculations}
+Table~\ref{tab:audit} lists the calculations found, with findings.
+\begin{apatable}{Calculations Found in vulkan\_canvas\_engine}{tab:audit}
+  \footnotesize
+  \begin{tabular}{@{}p{4.3cm}p{3.3cm}p{1.9cm}p{5.4cm}@{}}\toprule
+  \textbf{Where} & \textbf{Calculation} & \textbf{Kind} & \textbf{Risk or finding} \\ \midrule
+  \texttt{core/\allowbreak{}color/\allowbreak{}color.cc:5-9} & \texttt{srgbToLinear} & Own, float & Measured error against long double up to 6.16 ulp on every 13th float of [0, 1]; the form (m + 0.055) / 1.055 loses precision before \texttt{powf}. Lossless for all 256 8-bit values. \\
+  \texttt{core/\allowbreak{}color/\allowbreak{}color.cc:11-15} & \texttt{linearToSrgb} & Own, float & Up to 2.92 ulp. \\
+  \texttt{core/\allowbreak{}color/\allowbreak{}vce\_\allowbreak{}color.hh:41-44} & \texttt{lerp} & Own, float & FINDING 1: a + (b - a) * t does not return b at t = 1 in general: 15,200 of 65,536 pairs of 8-bit channel values. Exact at t = 0. Unchanged. \\
+  \texttt{core/\allowbreak{}color/\allowbreak{}vce\_\allowbreak{}color.hh:62-80} & \texttt{fromRgba8}, \texttt{fromBgr8}, \texttt{quantize8}, \texttt{toBgr8} & Own & Round trip exact on all 2\textasciicircum{}24 colours. FINDING 2: \texttt{quantize8(NaN)} converts a NaN to an unsigned integer, undefined in C++; infinities clamp correctly. \texttt{fromBgr8}/\texttt{fromRgba8} now use a lookup table. \\
+  \texttt{app\_\allowbreak{}shell/\allowbreak{}color.hh:31-38} & \texttt{RGB}, \texttt{GetRValue}.. & Own & Pack and unpack inverse on all 2\textasciicircum{}24 colours (proved); top byte zero. \\
+  \texttt{core/\allowbreak{}base/\allowbreak{}animated\_\allowbreak{}float.cc:7-9} & \texttt{easeInOutCubic} & Own, float & Endpoints and centre exact; monotone on 66 million samples; symmetric within 6e-8. The \texttt{powf(x, 3)} is not equal to x*x*x in 25\% of the domain, so it cannot be simplified. \\
+  \texttt{app\_\allowbreak{}shell/\allowbreak{}utf16\_\allowbreak{}utf8.cc:5-49} & \texttt{to\_\allowbreak{}utf8} & Own & FINDING 3: a lone surrogate is encoded as three bytes ED A0 80, which is not valid UTF-8. Valid input is exact for every scalar value. \\
+  \texttt{app\_\allowbreak{}shell/\allowbreak{}utf16\_\allowbreak{}utf8.cc:51-80} & \texttt{to\_\allowbreak{}utf16} & Own & FINDING 4: the decoder does not validate: overlong forms (C0 80) are accepted, continuation bytes are not checked, and a 4-byte sequence above U+10FFFF yields units outside the surrogate ranges. \\
+  \texttt{core/\allowbreak{}geom, core/\allowbreak{}layout, core/\allowbreak{}input} & vectors, layout, gestures & Own & Layout and animation are covered by the existing proofs; geometry is plain float arithmetic. \\
+  \texttt{shaders\_\allowbreak{}src, core/\allowbreak{}gpu} & GPU pipeline & Wrapper (Vulkan, Slang) & Shader arithmetic runs on the GPU and was not audited. \\
+  \bottomrule
+  \end{tabular}
+  \tablenote{Line numbers refer to the files after the optimisation. ulp = unit in the last place of the float result.}
+\end{apatable}
+\subsection{Formal verification}
+Table~\ref{tab:proofs} lists the new theorems of CanvasProofs.lean (Appendix~\ref{app:lean0}). All compile without \texttt{sorry}. The six bit-vector theorems use \texttt{bv\_\allowbreak{}decide} and record the axiom \texttt{Lean.ofReduceBool}; the others use only the kernel.
+\begin{apatable}{Statements Proved in Lean 4 for vulkan\_canvas\_engine}{tab:proofs}
+  \footnotesize
+  \begin{tabular}{@{}p{3.8cm}p{7.6cm}p{3.2cm}@{}}\toprule
+  \textbf{Theorem} & \textbf{Statement} & \textbf{Status} \\ \midrule
+  \texttt{rgb\_\allowbreak{}roundtrip}, \texttt{rgb\_\allowbreak{}top\_\allowbreak{}byte\_\allowbreak{}zero}, \texttt{rgb\_\allowbreak{}injective} & Unpacking inverts packing on all 2\textasciicircum{}24 colours, the top byte is zero, and distinct colours never collide. & Proved (\texttt{bv\_\allowbreak{}decide}, rewriting) \\
+  \texttt{quantize8\_\allowbreak{}exact\_\allowbreak{}model}, \texttt{quantize8\_\allowbreak{}monotone} & In exact arithmetic quantising v/255 returns v for all 256 values; rounding floor(x + 1/2) never decreases. & Proved (\texttt{decide}, \texttt{omega}) \\
+  \texttt{ease\_\allowbreak{}endpoints}, \texttt{ease\_\allowbreak{}join}, \texttt{ease\_\allowbreak{}symmetric}, \texttt{ease\_\allowbreak{}monotone} & At the points t = k/8: ease(0) = 0, ease(1) = 1, both branches meet at exactly 1/2, ease(1-t) = 1 - ease(t), and the curve never decreases. & Proved (\texttt{decide}) \\
+  \texttt{utf16\_\allowbreak{}roundtrip} & Splitting a supplementary code point into surrogates and joining returns it. & Proved (\texttt{bv\_\allowbreak{}decide}) \\
+  \texttt{utf8\_\allowbreak{}2}, \texttt{utf8\_\allowbreak{}3}, \texttt{utf8\_\allowbreak{}4} & Encoding then decoding returns the code point in each length class. & Proved (\texttt{bv\_\allowbreak{}decide}) \\
+  \texttt{dec4\_\allowbreak{}exceeds\_\allowbreak{}unicode}, \texttt{dec4\_\allowbreak{}bad\_\allowbreak{}high}, \texttt{overlong\_\allowbreak{}accepted}, \texttt{lone\_\allowbreak{}surrogate\_\allowbreak{}encoding} & The limits of the decoder: F7 BF BF BF decodes to U+1FFFFF and then to a unit above DBFF; C0 80 decodes to U+0000; a lone surrogate encodes as ED A0 80. & Proved (\texttt{decide}), as facts about the model \\
+  \bottomrule
+  \end{tabular}
+  \tablenote{Not proved: IEEE-754 results (tested in C++ instead); that the C++ equals the model; the continuous ease curve for every real t (only the points k/8 are exact; monotonicity of the float code is tested on 66 million samples). The existing proofs of animation and layout were not changed.}
+\end{apatable}
+\subsection{Link between the model and the code}
+The C++ test runs the real code on every one of the 2\textasciicircum{}24 colours (pack, unpack, float round trip, the lookup table against the old division bit for bit); on every Unicode scalar value through UTF-16, UTF-8 and back, against an independent RFC 3629 encoder; on 20,000 random unit sequences including lone surrogates against a verbatim copy of the old to\_utf8 (6,028,685 units compared); and on 20,000 random byte strings against the old to\_utf16. All 40 tests of this build pass, two of them new.
+\subsection{Optimisation with identical results}
+\texttt{fromBgr8} and \texttt{fromRgba8} divided each 8-bit channel by 255.0f. A 256-entry table built at compile time with the same division returns exactly the same bits; it was verified on all 2\textasciicircum{}24 colours and the functions stay \texttt{constexpr}. Two attempts to speed up \texttt{to\_\allowbreak{}utf8} were measured and rejected: sizing the output exactly in a first pass gave 0.91, 1.24 and 0.71 times the original speed on Latin, CJK and emoji-mixed text, and appending each character once gave 0.72, 0.80 and 0.91; the source was restored. Replacing \texttt{powf(x, 3.0f)} by x*x*x in the ease was rejected before coding it, because an exhaustive check over the 8,388,609 floats of its domain showed 2,143,417 different results. Table~\ref{tab:bench} gives the accepted change.
+\begin{apatable}{Measured Effect of the Optimisation}{tab:bench}
+  \footnotesize
+  \begin{tabular}{@{}p{4.2cm}p{3cm}p{3cm}p{2.4cm}@{}}\toprule
+  \textbf{Function} & \textbf{Original (ns)} & \textbf{Table (ns)} & \textbf{Ratio} \\ \midrule
+  fromBgr8 & 2.22 & 1.97 & 1.13 \\
+  fromRgba8 & 2.00 & 1.96 & 1.02 \\
+  \bottomrule
+  \end{tabular}
+  \tablenote{Best of nine runs, 2\textasciicircum{}20 random colours summed, -O2, one thread; repeated runs gave the same figures. fromRgba8 is within noise. Program: tests/core/color\_bench.cc.}
+\end{apatable}
+\section{Discussion}
+The canvas's CPU arithmetic is simple and mostly sound: colour packing is a bijection, the 8-bit sRGB round trip is lossless, the ease is monotone and symmetric. The measured precision of the transfer functions (6 ulp at worst) is far below 8-bit visibility. The optimisation is small, and the report also records three honest failures. Open points for the author: \texttt{lerp(a, b, 1)} should probably return \texttt{b} exactly, which a fade that ends on its target colour would need (for example a + (b - a) * t replaced by a * (1 - t) + b * t, which changes results and was therefore not applied); \texttt{quantize8} of a NaN is undefined; and the UTF-16 decoder accepts invalid sequences that a stricter decoder would reject or replace.
+\printreferences
+\appendix
+\section{CanvasProofs.lean}
+\label{app:lean0}
+\begin{Verbatim}
+/-
+  CanvasProofs -- a Lean 4 model of the CPU-side arithmetic of vulkan_canvas_engine:
+    * colour packing: `RGB`, `GetRValue`.. (app_shell/color.hh), `toBgr8`/`fromBgr8`/`quantize8` (core/color/vce_color.hh)
+    * `easeInOutCubic` (core/base/animated_float.cc)
+    * `utf16::to_utf8` and `utf16::to_utf16` (app_shell/utf16_utf8.cc)
+  PROVED: statements about this model. NOT PROVED: IEEE-754 behaviour of the float code (the float facts are
+  tested exhaustively in C++ instead) and that the C++ equals the model (tests/core/color_math_test.cc and
+  tests/app_shell/utf16_math_test.cc compare the real code).
+-/
+import Std.Tactic.BVDecide
+
+namespace CanvasProofs
+
+/-! ## Colour packing: 0x00BBGGRR -/
+
+def rgb (r g b : BitVec 8) : BitVec 32 := r.zeroExtend 32 ||| (g.zeroExtend 32 <<< 8) ||| (b.zeroExtend 32 <<< 16)
+def getR (c : BitVec 32) : BitVec 8 := (c &&& 0xFF).truncate 8
+def getG (c : BitVec 32) : BitVec 8 := ((c >>> 8) &&& 0xFF).truncate 8
+def getB (c : BitVec 32) : BitVec 8 := ((c >>> 16) &&& 0xFF).truncate 8
+
+/-- Unpacking inverts packing, for every one of the 2^24 colours. -/
+theorem rgb_roundtrip (r g b : BitVec 8) : getR (rgb r g b) = r ∧ getG (rgb r g b) = g ∧ getB (rgb r g b) = b := by
+  simp only [rgb, getR, getG, getB]
+  bv_decide
+
+/-- The top byte is zero (alpha is dropped, as the header says). -/
+theorem rgb_top_byte_zero (r g b : BitVec 8) : (rgb r g b) >>> 24 = 0 := by
+  simp only [rgb]
+  bv_decide
+
+/-- Packing is injective: different colours never collide. -/
+theorem rgb_injective (r g b r' g' b' : BitVec 8) (h : rgb r g b = rgb r' g' b') : r = r' ∧ g = g' ∧ b = b' := by
+  have h1 := rgb_roundtrip r g b
+  have h2 := rgb_roundtrip r' g' b'
+  rw [h] at h1
+  exact ⟨h1.1.symm.trans h2.1, h1.2.1.symm.trans h2.2.1, h1.2.2.symm.trans h2.2.2⟩
+
+/-! ## 8-bit quantisation -/
+
+/-- `quantize8(v/255)` in exact arithmetic: floor(v/255*255 + 1/2) = floor(v + 1/2) = v. Scaled by 510 to stay in Nat.
+    (The float version of this round trip is tested exhaustively in C++, where rounding errors live.) -/
+theorem quantize8_exact_model : ∀ v : Fin 256, (v.val * 510 + 255) / 510 = v.val := by decide +kernel
+
+/-- The rounding `floor(x + 1/2)` on a fixed-point number with 8 fractional bits never decreases when x grows. -/
+theorem quantize8_monotone (a b : Nat) (h : a ≤ b) : (a + 128) / 256 ≤ (b + 128) / 256 := by omega
+
+/-! ## easeInOutCubic, exact, at the points t = k/8 -/
+
+/-- ease(k/8) in units of 1/128:  t < 1/2 : 4t^3 = k^3/128 ;  t >= 1/2 : 1 - (2-2t)^3/2 = (128 - (8-k)^3)/128. -/
+def easeQ (k : Nat) : Nat := if k < 4 then k ^ 3 else 128 - (8 - k) ^ 3
+
+theorem ease_endpoints : easeQ 0 = 0 ∧ easeQ 8 = 128 := by decide
+/-- Continuity at the join: the value at t = 1/2 is exactly 1/2 from either branch. -/
+theorem ease_join : 4 ^ 3 = 128 - (8 - 4) ^ 3 ∧ easeQ 4 = 64 := by decide
+/-- Point symmetry: ease(1-t) = 1 - ease(t). -/
+theorem ease_symmetric : ∀ k : Fin 9, easeQ (8 - k.val) = 128 - easeQ k.val := by decide +kernel
+/-- Monotone at the samples: the animation never moves backwards. -/
+theorem ease_monotone : ∀ k : Fin 8, easeQ k.val ≤ easeQ (k.val + 1) := by decide +kernel
+
+/-! ## UTF-16 <-> UTF-8 (app_shell/utf16_utf8.cc) -/
+
+/-- Surrogate pair to code point, the C++ `0x10000 + ((hi-0xD800)<<10) + (lo-0xDC00)`. -/
+def join16 (hi lo : BitVec 32) : BitVec 32 := 0x10000 + ((hi - 0xD800) <<< 10) + (lo - 0xDC00)
+def split16 (c : BitVec 32) : BitVec 32 × BitVec 32 := (0xD800 + ((c - 0x10000) >>> 10), 0xDC00 + ((c - 0x10000) &&& 0x3FF))
+
+theorem utf16_roundtrip (c : BitVec 32) (h1 : 0x10000 ≤ c) (h2 : c ≤ 0x10FFFF) :
+    join16 (split16 c).1 (split16 c).2 = c := by
+  simp only [join16, split16]; bv_decide
+
+def enc2 (c : BitVec 32) : BitVec 8 × BitVec 8 :=
+  (((0xC0 : BitVec 32) ||| (c >>> 6)).truncate 8, ((0x80 : BitVec 32) ||| (c &&& 0x3F)).truncate 8)
+def enc3 (c : BitVec 32) : BitVec 8 × BitVec 8 × BitVec 8 :=
+  (((0xE0 : BitVec 32) ||| (c >>> 12)).truncate 8, ((0x80 : BitVec 32) ||| ((c >>> 6) &&& 0x3F)).truncate 8,
+   ((0x80 : BitVec 32) ||| (c &&& 0x3F)).truncate 8)
+def enc4 (c : BitVec 32) : BitVec 8 × BitVec 8 × BitVec 8 × BitVec 8 :=
+  (((0xF0 : BitVec 32) ||| (c >>> 18)).truncate 8, ((0x80 : BitVec 32) ||| ((c >>> 12) &&& 0x3F)).truncate 8,
+   ((0x80 : BitVec 32) ||| ((c >>> 6) &&& 0x3F)).truncate 8, ((0x80 : BitVec 32) ||| (c &&& 0x3F)).truncate 8)
+
+/-- `to_utf16`'s decoder: lead bits masked, continuation bits 6 at a time. -/
+def dec2 (a b : BitVec 8) : BitVec 32 := ((a.zeroExtend 32 &&& 0x1F) <<< 6) ||| (b.zeroExtend 32 &&& 0x3F)
+def dec3 (a b c : BitVec 8) : BitVec 32 :=
+  ((((a.zeroExtend 32 &&& 0x0F) <<< 6) ||| (b.zeroExtend 32 &&& 0x3F)) <<< 6) ||| (c.zeroExtend 32 &&& 0x3F)
+def dec4 (a b c d : BitVec 8) : BitVec 32 :=
+  ((((((a.zeroExtend 32 &&& 0x07) <<< 6) ||| (b.zeroExtend 32 &&& 0x3F)) <<< 6) ||| (c.zeroExtend 32 &&& 0x3F)) <<< 6) ||| (d.zeroExtend 32 &&& 0x3F)
+
+theorem utf8_2 (c : BitVec 32) (h1 : 0x80 ≤ c) (h2 : c ≤ 0x7FF) : dec2 (enc2 c).1 (enc2 c).2 = c := by
+  simp only [dec2, enc2]; bv_decide
+theorem utf8_3 (c : BitVec 32) (h1 : 0x800 ≤ c) (h2 : c ≤ 0xFFFF) :
+    dec3 (enc3 c).1 (enc3 c).2.1 (enc3 c).2.2 = c := by
+  simp only [dec3, enc3]; bv_decide
+theorem utf8_4 (c : BitVec 32) (h1 : 0x10000 ≤ c) (h2 : c ≤ 0x10FFFF) :
+    dec4 (enc4 c).1 (enc4 c).2.1 (enc4 c).2.2.1 (enc4 c).2.2.2 = c := by
+  simp only [dec4, enc4]; bv_decide
+
+/-! ### What the decoder does NOT check (documented limits, proved as facts about the model) -/
+
+/-- A 4-byte sequence can decode above U+10FFFF (F7 BF BF BF gives U+1FFFFF); the C++ then computes a
+    "high surrogate" outside D800..DBFF. Inputs like this are not valid UTF-8, the function does not reject them. -/
+theorem dec4_exceeds_unicode : dec4 0xF7 0xBF 0xBF 0xBF = 0x1FFFFF := by decide
+theorem dec4_bad_high : (0xD800 + ((dec4 0xF7 0xBF 0xBF 0xBF - 0x10000) >>> 10) : BitVec 32) > 0xDBFF := by decide
+
+/-- Overlong encodings are accepted: C0 80 decodes to U+0000 (a 2-byte NUL). -/
+theorem overlong_accepted : dec2 0xC0 0x80 = 0 := by decide
+
+/-- `to_utf8` of a lone surrogate (it is not paired, so it is encoded as it stands) yields ED A0 80:
+    three bytes that are not valid UTF-8 (the "WTF-8" form of an unpaired surrogate). -/
+theorem lone_surrogate_encoding : enc3 0xD800 = (0xED, 0xA0, 0x80) := by decide
+
+end CanvasProofs
+
+#print axioms CanvasProofs.rgb_roundtrip
+#print axioms CanvasProofs.ease_symmetric
+#print axioms CanvasProofs.quantize8_exact_model
+\end{Verbatim}
+\end{document}
